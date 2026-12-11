@@ -7148,9 +7148,11 @@ function startNeuralUplink() {
     if (appWindow) { appWindow.style.opacity = '0'; appWindow.style.pointerEvents = 'none'; }
 
     let phase1Fired = false, phase2Fired = false, logIdx = 0;
-    let logArea, progBar, statusText, pctText, corePct, logTimer = null;
+    let logArea, progBar, progArc, statusText, pctText, corePct, logTimer = null, rafId = null;
+    let currentSmoothPct = 0, phase1StartTime = 0;
     const now = new Date();
-    const LOG_INTERVAL_MS = 280;
+    const LOG_INTERVAL_MS = 285;
+    const RING_CIRC = 263.89;
 
     const bootLogs = [
         { msg: 'BIOS_HANDSHAKE // SECURE_BOOT_VERIFIED', type: '', sub: 'node-core' },
@@ -7181,6 +7183,27 @@ function startNeuralUplink() {
         if (st) st.textContent = stateLabel;
     }
 
+    function renderSmoothProgress(pctVal) {
+        const clamped = Math.max(0, Math.min(100, pctVal));
+        if (progBar) progBar.style.transform = 'scaleX(' + (clamped / 100).toFixed(4) + ')';
+        if (progArc) progArc.style.strokeDashoffset = (RING_CIRC * (1 - clamped / 100)).toFixed(2);
+        const rounded = Math.round(clamped);
+        if (pctText) pctText.innerText = rounded + '%';
+        if (corePct) corePct.innerText = rounded + '%';
+    }
+
+    function tickSmoothProgress(ts) {
+        if (!phase1Fired || phase2Fired) return;
+        if (!phase1StartTime) phase1StartTime = ts;
+        const elapsed = ts - phase1StartTime;
+        const logTarget = Math.min(100, (logIdx / bootLogs.length) * 100);
+        const timeTarget = Math.min(99, (1 - Math.pow(1 - Math.min(1, elapsed / 5200), 2.2)) * 99);
+        const target = Math.max(logTarget, timeTarget);
+        currentSmoothPct += (target - currentSmoothPct) * 0.14;
+        renderSmoothProgress(currentSmoothPct);
+        rafId = requestAnimationFrame(tickSmoothProgress);
+    }
+
     function pushLog() {
         if (!logArea || logIdx >= bootLogs.length) { if (logTimer) clearInterval(logTimer); return; }
         const entry = bootLogs[logIdx];
@@ -7192,11 +7215,7 @@ function startNeuralUplink() {
         const timeStr = ts.toTimeString().split(' ')[0] + '.' + String(ts.getMilliseconds()).padStart(3,'0');
         line.innerHTML = '<span class="timestamp">' + timeStr + '</span><span class="boot-cmd-chevron">›</span><span class="boot-msg-text">' + entry.msg + '</span>';
         logArea.appendChild(line);
-        logArea.scrollTop = logArea.scrollHeight;
-        const pct = Math.round(((logIdx + 1) / bootLogs.length) * 100);
-        if (progBar) progBar.style.width = pct + '%';
-        if (pctText) pctText.innerText = pct + '%';
-        if (corePct) corePct.innerText = pct + '%';
+        logArea.scrollTo({ top: logArea.scrollHeight, behavior: 'smooth' });
         if (statusText) statusText.innerText = entry.msg.split('...')[0].split(':')[0];
 
         if (entry.sub === 'node-core') setSubsystemState('boot-sub-core', 'ACTIVE', 'online');
@@ -7214,58 +7233,59 @@ function startNeuralUplink() {
 
     function startPhase1(v) {
         if (phase1Fired) return; phase1Fired = true;
-        v.innerHTML = '<div class="intro-hex-grid"></div>' +
-            '<div class="intro-scan-sweep"></div>' +
-            '<div class="intro-ambient-halo"></div>' +
-            '<div class="intro-corner tl"></div><div class="intro-corner tr"></div>' +
-            '<div class="intro-corner bl"></div><div class="intro-corner br"></div>' +
-            '<div class="intro-data-readout left visible-hud">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>CLEARANCE: OMEGA</div>' +
-            '<div class="intro-data-readout right visible-hud">KERNEL: v6.0.0<br>LATENCY: 4ms<br>UPTIME: 99.97%</div>' +
-            '<div class="intro-data-readout bottom-left visible-hud">CHAMBER: ECLIPSE_LAB<br>INDEX: 200 COMPOUNDS</div>' +
-            '<div class="intro-data-readout bottom-right visible-hud">PROTOCOL: NEURAL_LINK_v6<br>STATUS: SYNCHRONIZING</div>' +
-            '<div class="intro-boot-terminal">' +
-                '<div class="intro-term-header">' +
-                    '<div class="intro-term-title-group">' +
-                        '<span class="boot-live-dot"></span>' +
-                        '<span class="boot-title-main">ECLIPSE_KERNEL // BOOT_SEQUENCE</span>' +
-                        '<span class="boot-ver-pill">v6.0.0</span>' +
-                    '</div>' +
-                    '<div class="intro-term-meta">' +
-                        '<span class="boot-cipher-tag">AES-512 · PORT 8832</span>' +
-                        '<button type="button" class="boot-skip-btn" id="bootSkipBtn">BYPASS <i class="fas fa-forward"></i></button>' +
-                    '</div>' +
+        const phase0Card = document.getElementById('intro-phase0-card');
+        if (phase0Card) phase0Card.classList.add('dissolve-out');
+        const stage = document.getElementById('intro-stage-layer') || v;
+
+        const termWrap = document.createElement('div');
+        termWrap.className = 'intro-boot-terminal bond-console-enter';
+        termWrap.id = 'intro-phase1-card';
+        termWrap.innerHTML =
+            '<div class="intro-term-header">' +
+                '<div class="intro-term-title-group">' +
+                    '<span class="boot-live-dot"></span>' +
+                    '<span class="boot-title-main">ECLIPSE_KERNEL // BOOT_SEQUENCE</span>' +
+                    '<span class="boot-ver-pill">v6.0.0</span>' +
                 '</div>' +
-                '<div class="boot-console-grid">' +
-                    '<div class="intro-log-area" id="intro-log-area"></div>' +
-                    '<div class="boot-telemetry-rail">' +
-                        '<div class="boot-core-ring-wrap">' +
-                            '<svg class="boot-core-svg" viewBox="0 0 100 100">' +
-                                '<circle class="boot-ring-track" cx="50" cy="50" r="42" />' +
-                                '<circle class="boot-ring-spin" cx="50" cy="50" r="42" />' +
-                                '<circle class="boot-ring-inner" cx="50" cy="50" r="31" />' +
-                            '</svg>' +
-                            '<div class="boot-core-readout">' +
-                                '<span class="boot-core-pct" id="intro-core-pct">0%</span>' +
-                                '<span class="boot-core-lbl">SYNC</span>' +
-                            '</div>' +
+                '<div class="intro-term-meta">' +
+                    '<span class="boot-cipher-tag">AES-512 · PORT 8832</span>' +
+                    '<button type="button" class="boot-skip-btn" id="bootSkipBtn">BYPASS <i class="fas fa-forward"></i></button>' +
+                '</div>' +
+            '</div>' +
+            '<div class="boot-console-grid">' +
+                '<div class="intro-log-area" id="intro-log-area"></div>' +
+                '<div class="boot-telemetry-rail">' +
+                    '<div class="boot-core-ring-wrap">' +
+                        '<svg class="boot-core-svg" viewBox="0 0 100 100">' +
+                            '<circle class="boot-ring-track" cx="50" cy="50" r="42" />' +
+                            '<circle class="boot-ring-progress" id="intro-ring-progress" cx="50" cy="50" r="42" />' +
+                            '<circle class="boot-ring-spin" cx="50" cy="50" r="35" />' +
+                            '<circle class="boot-ring-inner" cx="50" cy="50" r="28" />' +
+                        '</svg>' +
+                        '<div class="boot-core-readout">' +
+                            '<span class="boot-core-pct" id="intro-core-pct">0%</span>' +
+                            '<span class="boot-core-lbl">SYNC</span>' +
                         '</div>' +
-                        '<div class="boot-subsystems">' +
-                            '<div class="boot-sub-row" id="boot-sub-core"><span>NEURAL_MESH</span><span class="boot-sub-state">WAIT</span></div>' +
-                            '<div class="boot-sub-row" id="boot-sub-db"><span>PHARMA_DB</span><span class="boot-sub-state">WAIT</span></div>' +
-                            '<div class="boot-sub-row" id="boot-sub-holo"><span>3D_HOLO_GPU</span><span class="boot-sub-state">WAIT</span></div>' +
-                            '<div class="boot-sub-row" id="boot-sub-vault"><span>VAULT_AUTH</span><span class="boot-sub-state">WAIT</span></div>' +
-                        '</div>' +
-                        '<div class="boot-wave-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>' +
                     '</div>' +
+                    '<div class="boot-subsystems">' +
+                        '<div class="boot-sub-row" id="boot-sub-core"><span>NEURAL_MESH</span><span class="boot-sub-state">WAIT</span></div>' +
+                        '<div class="boot-sub-row" id="boot-sub-db"><span>PHARMA_DB</span><span class="boot-sub-state">WAIT</span></div>' +
+                        '<div class="boot-sub-row" id="boot-sub-holo"><span>3D_HOLO_GPU</span><span class="boot-sub-state">WAIT</span></div>' +
+                        '<div class="boot-sub-row" id="boot-sub-vault"><span>VAULT_AUTH</span><span class="boot-sub-state">WAIT</span></div>' +
+                    '</div>' +
+                    '<div class="boot-wave-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>' +
                 '</div>' +
-                '<div class="intro-progress-wrap"><div class="intro-progress-bar" id="intro-progress-bar"></div></div>' +
-                '<div class="intro-progress-text">' +
-                    '<span class="boot-status-live"><i class="fas fa-circle-notch fa-spin"></i> <span id="intro-status-text">INITIALIZING_SUBSYSTEMS...</span></span>' +
-                    '<span class="boot-pct-num" id="intro-pct-text">0%</span>' +
-                '</div>' +
+            '</div>' +
+            '<div class="intro-progress-wrap"><div class="intro-progress-bar bond-gpu-bar" id="intro-progress-bar"></div></div>' +
+            '<div class="intro-progress-text">' +
+                '<span class="boot-status-live"><i class="fas fa-circle-notch fa-spin"></i> <span id="intro-status-text">INITIALIZING_SUBSYSTEMS...</span></span>' +
+                '<span class="boot-pct-num" id="intro-pct-text">0%</span>' +
             '</div>';
+
+        stage.appendChild(termWrap);
         logArea = document.getElementById('intro-log-area');
         progBar = document.getElementById('intro-progress-bar');
+        progArc = document.getElementById('intro-ring-progress');
         statusText = document.getElementById('intro-status-text');
         pctText = document.getElementById('intro-pct-text');
         corePct = document.getElementById('intro-core-pct');
@@ -7275,69 +7295,86 @@ function startNeuralUplink() {
                 startPhase2(v);
             };
         }
-        pushLog();
-        logTimer = setInterval(pushLog, LOG_INTERVAL_MS);
+        requestAnimationFrame(function() { termWrap.classList.add('active'); });
+        rafId = requestAnimationFrame(tickSmoothProgress);
+        setTimeout(function() {
+            if (phase2Fired) return;
+            pushLog();
+            logTimer = setInterval(pushLog, LOG_INTERVAL_MS);
+        }, 220);
     }
 
     function startPhase2(v) {
         if (phase2Fired) return; phase2Fired = true;
         if (logTimer) clearInterval(logTimer);
+        if (rafId) cancelAnimationFrame(rafId);
         while (logIdx < bootLogs.length) pushLog();
+        renderSmoothProgress(100);
+
+        const termCard = document.getElementById('intro-phase1-card');
+        if (termCard) termCard.classList.add('dissolve-out');
+
         const flash = document.createElement('div');
-        flash.className = 'intro-access-granted';
-        flash.innerHTML = '<div class="intro-access-text">ACCESS_GRANTED</div>';
+        flash.className = 'intro-access-granted bond-seal-overlay';
+        flash.innerHTML =
+            '<div class="bond-seal-ring"></div>' +
+            '<div class="bond-seal-ring outer"></div>' +
+            '<div class="intro-access-text">ACCESS_GRANTED</div>';
         document.body.appendChild(flash);
-        setTimeout(function() { flash.remove(); }, 1500);
+        setTimeout(function() { flash.remove(); }, 1800);
         setTimeout(function() {
             if (introAudio) {
                 const fadeOut = setInterval(function() {
-                    if (introAudio.volume > 0.05) introAudio.volume -= 0.05;
+                    if (introAudio.volume > 0.04) introAudio.volume = Math.max(0, introAudio.volume - 0.04);
                     else { clearInterval(fadeOut); introAudio.pause(); bgMusic.play().catch(function(e){}); }
-                }, 60);
+                }, 45);
             } else { bgMusic.play().catch(function(e){}); }
             v.classList.add('fade-out');
             setTimeout(function() {
                 mount.classList.add('fade-out');
                 mount.style.pointerEvents = 'none';
-                if (appWindow) { appWindow.style.opacity = '1'; appWindow.style.filter = 'blur(0)'; appWindow.style.pointerEvents = 'auto'; }
-                setTimeout(function() { mount.style.display = 'none'; initApp(); }, 500);
-            }, 1000);
-        }, 400);
+                if (appWindow) {
+                    appWindow.style.transition = 'opacity 0.9s cubic-bezier(0.22, 1, 0.36, 1), filter 0.9s cubic-bezier(0.22, 1, 0.36, 1)';
+                    appWindow.style.opacity = '1';
+                    appWindow.style.filter = 'blur(0)';
+                    appWindow.style.pointerEvents = 'auto';
+                }
+                setTimeout(function() { mount.style.display = 'none'; initApp(); }, 450);
+            }, 850);
+        }, 420);
     }
 
-    // ====== PHASE 0: THE VOID ======
+    // ====== PHASE 0: CONTINUOUS 007 CINEMA APERTURE STAGE ======
     mount.innerHTML = '';
     const void0 = document.createElement('div');
-    void0.className = 'intro-void';
-    void0.innerHTML = '<div class="intro-hex-grid"></div>' +
+    void0.className = 'intro-void bond-cinema-stage';
+    void0.innerHTML =
+        '<div class="bond-letterbox-top"></div>' +
+        '<div class="bond-letterbox-bottom"></div>' +
+        '<div class="intro-hex-grid"></div>' +
+        '<div class="intro-ambient-halo"></div>' +
+        '<div class="bond-iris-backdrop">' +
+            '<svg class="bond-iris-svg" viewBox="0 0 600 600">' +
+                '<circle class="bond-iris-ring r1" cx="300" cy="300" r="270" />' +
+                '<circle class="bond-iris-ring r2" cx="300" cy="300" r="220" />' +
+                '<circle class="bond-iris-ring r3" cx="300" cy="300" r="168" />' +
+            '</svg>' +
+        '</div>' +
         '<div class="intro-scan-sweep"></div>' +
         '<div class="intro-corner tl"></div><div class="intro-corner tr"></div>' +
         '<div class="intro-corner bl"></div><div class="intro-corner br"></div>' +
-        '<div class="intro-data-readout left">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>REGION: EU-WEST-3<br>CLEARANCE: OMEGA</div>' +
-        '<div class="intro-data-readout right">KERNEL: v6.0.0<br>LATENCY: 4ms<br>UPTIME: 99.97%<br>THREAT_LVL: NULL</div>' +
-        '<div class="intro-data-readout bottom-left">SESSION: ' + Date.now().toString(16).toUpperCase() + '<br>PROTOCOL: NEURAL_LINK_v6</div>' +
-        '<div class="intro-data-readout bottom-right">TEMP: 31.2\u00B0C<br>PWR_DRAW: 847W</div>' +
-        '<div class="intro-title-wrap">' +
-            '<div class="intro-main-title" id="introGlitchTitle">ECLIPSE</div>' +
-            '<div style="display:flex;justify-content:center;"><div class="intro-subtitle">BIOTECH RESEARCH TERMINAL v6.0</div></div>' +
+        '<div class="intro-data-readout left visible-hud">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>REGION: EU-WEST-3<br>CLEARANCE: OMEGA</div>' +
+        '<div class="intro-data-readout right visible-hud">KERNEL: v6.0.0<br>LATENCY: 4ms<br>UPTIME: 99.97%<br>THREAT_LVL: NULL</div>' +
+        '<div class="intro-data-readout bottom-left visible-hud">SESSION: ' + Date.now().toString(16).toUpperCase() + '<br>PROTOCOL: NEURAL_LINK_v6</div>' +
+        '<div class="intro-data-readout bottom-right visible-hud">CHAMBER: ECLIPSE_LAB<br>INDEX: 200 COMPOUNDS</div>' +
+        '<div class="intro-stage-layer" id="intro-stage-layer">' +
+            '<div class="intro-title-wrap bond-title-unfold" id="intro-phase0-card">' +
+                '<div class="intro-main-title bond-wordmark" id="introGlitchTitle">ECLIPSE</div>' +
+                '<div class="bond-hairline-divider"></div>' +
+                '<div style="display:flex;justify-content:center;"><div class="intro-subtitle bond-subtitle">BIOTECH RESEARCH TERMINAL · v6.0</div></div>' +
+            '</div>' +
         '</div>';
     mount.appendChild(void0);
-
-    // Title scramble
-    var titleEl = document.getElementById('introGlitchTitle');
-    if (titleEl) {
-        var chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789';
-        var original = 'ECLIPSE';
-        var iter = 0;
-        var glitchInterval = setInterval(function() {
-            titleEl.innerText = original.split('').map(function(c, i) {
-                if (i < iter) return original[i];
-                return chars[Math.floor(Math.random() * chars.length)];
-            }).join('');
-            iter += 0.4;
-            if (iter >= original.length) { clearInterval(glitchInterval); titleEl.innerText = original; }
-        }, 40);
-    }
 
     // ====== AUDIO-SYNCED TRIGGERS ======
     if (introAudio) {
