@@ -4189,7 +4189,7 @@ input:checked + .slider:before {
         gap: 8px !important;
     }
 
-    .nav-controls .cyber-btn, .nav-controls .audio-btn, .mobile-toggle, .lang-selected {
+    .nav-controls .cyber-btn, .mobile-toggle, .lang-selected {
         width: 44px !important;
         height: 44px !important;
         min-width: 44px !important;
@@ -4211,8 +4211,14 @@ input:checked + .slider:before {
         box-shadow: none !important;
     }
 
-    .cyber-btn i, .audio-btn i, .mobile-toggle span, .lang-selected {
+    .cyber-btn i, .mobile-toggle span, .lang-selected {
         font-size: 18px !important;
+        color: var(--accent) !important;
+        line-height: 1 !important;
+    }
+
+    .audio-btn i {
+        font-size: 14px !important;
         color: var(--accent) !important;
         line-height: 1 !important;
     }
@@ -4221,12 +4227,6 @@ input:checked + .slider:before {
         font-size: 11px !important;
         font-family: var(--font-m) !important;
         letter-spacing: 0 !important;
-    }
-
-    /* Remove extra boxing/glow that might cause misalign */
-    .audio-btn.active {
-        box-shadow: 0 0 15px rgba(0, 240, 255, 0.2) !important;
-        border-color: var(--accent) !important;
     }
 
     .mobile-toggle:active {
@@ -5314,20 +5314,20 @@ iframe.goog-te-banner-frame,
     gap: 6px;
     cursor: pointer;
     color: var(--accent);
-    padding: 0 10px;
-    height: 28px;
-    background: rgba(0, 240, 255, 0.06);
-    border: 1px solid rgba(0, 240, 255, 0.15);
-    border-radius: 4px;
+    padding: 0 8px 0 10px;
+    height: 24px;
+    background: transparent;
+    border: none;
+    border-left: 1px solid rgba(0, 240, 255, 0.18);
+    border-radius: 0 4px 4px 0;
     transition: all 0.25s ease;
     white-space: nowrap;
     font-size: 10px;
 }
 
 .track-toggle:hover {
-    background: rgba(0, 240, 255, 0.12);
-    border-color: var(--accent);
-    box-shadow: 0 0 15px rgba(0, 240, 255, 0.2);
+    background: rgba(0, 240, 255, 0.1);
+    color: #fff;
 }
 
 .track-toggle i {
@@ -6516,6 +6516,23 @@ body::before { pointer-events: none !important; }
 
 /* ---- Tablet breakpoint (768-1024px) ---- */
 @media (max-width: 1024px) and (min-width: 769px) {
+    .nav-controls .audio-wrap .audio-btn {
+        height: 28px !important;
+        min-width: 28px !important;
+        width: auto !important;
+        padding: 0 8px !important;
+        margin: 0 !important;
+        background: transparent !important;
+        border: none !important;
+        box-shadow: none !important;
+        border-radius: 4px !important;
+    }
+    .nav-controls .audio-wrap .audio-btn:hover {
+        background: rgba(0, 240, 255, 0.1) !important;
+    }
+    .nav-controls .audio-wrap .audio-btn span {
+        display: none;
+    }
     .wiki-grid { grid-template-columns: 1fr !important; gap: 28px !important; }
     .data-panel { position: relative !important; top: 0 !important; }
     .article-scroll-area { padding: 80px 30px 80px 30px !important; }
