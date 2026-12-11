@@ -7148,65 +7148,134 @@ function startNeuralUplink() {
     if (appWindow) { appWindow.style.opacity = '0'; appWindow.style.pointerEvents = 'none'; }
 
     let phase1Fired = false, phase2Fired = false, logIdx = 0;
-    let logArea, progBar, statusText, pctText, logTimer = null;
+    let logArea, progBar, statusText, pctText, corePct, logTimer = null;
     const now = new Date();
-    const LOG_INTERVAL_MS = 320;
+    const LOG_INTERVAL_MS = 280;
 
     const bootLogs = [
-        { msg: 'BIOS_HANDSHAKE // SECURE_BOOT_VERIFIED', type: '' },
-        { msg: 'LOADING_KERNEL: eclipse_core.sys', type: '' },
-        { msg: 'MOUNTING_ENCRYPTED_VOLUME: /dev/pharma_idx', type: '' },
-        { msg: 'DECRYPTING_COMPOUND_DATABASE... 2,912 ENTRIES', type: '' },
-        { msg: 'INITIALIZING_NEURAL_MESH_INTERFACE', type: '' },
-        { msg: 'ESTABLISHING_SYNAPTIC_BRIDGE: PORT 8832', type: '' },
-        { msg: 'WARNING: ELEVATED_CLEARANCE_REQUIRED', type: 'warning' },
-        { msg: 'CLEARANCE_GRANTED: OMEGA_LEVEL_ACCESS', type: 'success' },
-        { msg: 'SYNCING_CLINICAL_TRIAL_DATA... 14.2 GB', type: '' },
-        { msg: 'LOADING_MOLECULAR_RENDERER_v3.2', type: '' },
-        { msg: 'CALIBRATING_DOPAMINE_PATHWAY_MODELS', type: '' },
-        { msg: 'VERIFYING_BLOCKCHAIN_INTEGRITY... OK', type: 'success' },
-        { msg: 'SPAWNING_AI_INFERENCE_ENGINE: 8 THREADS', type: '' },
-        { msg: 'LOADING_SYNTHESIS_ORACLE', type: '' },
-        { msg: 'BINDING_BIOMETRIC_SIGNATURE', type: '' },
-        { msg: 'ALL_SUBSYSTEMS_NOMINAL', type: 'success' },
-        { msg: 'NEURAL_UPLINK_ESTABLISHED', type: 'success' },
-        { msg: 'DATABANK_EXPANSION: v4.1.0_PATCH_APPLIED', type: 'success' },
+        { msg: 'BIOS_HANDSHAKE // SECURE_BOOT_VERIFIED', type: '', sub: 'node-core' },
+        { msg: 'LOADING_KERNEL: eclipse_core_v6.0.0.sys', type: '', sub: 'node-core' },
+        { msg: 'MOUNTING_ENCRYPTED_VOLUME: /dev/pharma_idx', type: '', sub: 'node-db' },
+        { msg: 'INDEXING_PHARMACOLOGY_DB... 200 COMPOUNDS // 18 CLASSES', type: '', sub: 'node-db' },
+        { msg: 'INITIALIZING_NEURAL_MESH_INTERFACE', type: '', sub: 'node-core' },
+        { msg: 'ESTABLISHING_SYNAPTIC_BRIDGE: PORT 8832', type: '', sub: 'node-core' },
+        { msg: 'WARNING: ELEVATED_CLEARANCE_REQUIRED', type: 'warning', sub: 'node-vault' },
+        { msg: 'CLEARANCE_GRANTED: OMEGA_LEVEL_ACCESS', type: 'success', sub: 'node-vault' },
+        { msg: 'SYNCING_PK_SOLVER_ENGINE... 6H_RESOLUTION', type: '', sub: 'node-db' },
+        { msg: 'LOADING_3D_HOLOGRAM_PIPELINE (MOL/CAPSULE/VIAL/DNA)', type: '', sub: 'node-holo' },
+        { msg: 'CALIBRATING_RECEPTOR_AFFINITY_MODELS', type: '', sub: 'node-holo' },
+        { msg: 'VERIFYING_VAULT_CIPHER_INTEGRITY... OK', type: 'success', sub: 'node-vault' },
+        { msg: 'SPAWNING_AI_CORTEX_ENGINE: 8 THREADS', type: '', sub: 'node-core' },
+        { msg: 'ARMING_RECON_SYRINGE_AND_PCT_CALCULATORS', type: '', sub: 'node-db' },
+        { msg: 'BINDING_BIOMETRIC_SIGNATURE', type: '', sub: 'node-vault' },
+        { msg: 'ALL_SUBSYSTEMS_NOMINAL', type: 'success', sub: 'all' },
+        { msg: 'NEURAL_UPLINK_ESTABLISHED', type: 'success', sub: 'all' }
     ];
+
+    function setSubsystemState(id, stateLabel, stateClass) {
+        const el = document.getElementById(id);
+        if (!el) return;
+        el.classList.remove('syncing', 'online');
+        if (stateClass) el.classList.add(stateClass);
+        const st = el.querySelector('.boot-sub-state');
+        if (st) st.textContent = stateLabel;
+    }
 
     function pushLog() {
         if (!logArea || logIdx >= bootLogs.length) { if (logTimer) clearInterval(logTimer); return; }
         const entry = bootLogs[logIdx];
+        const prevActive = logArea.querySelector('.intro-log-line.active-line');
+        if (prevActive) prevActive.classList.remove('active-line');
         const line = document.createElement('div');
-        line.className = 'intro-log-line' + (entry.type ? ' ' + entry.type : '');
+        line.className = 'intro-log-line active-line' + (entry.type ? ' ' + entry.type : '');
         const ts = new Date(now.getTime() + logIdx * LOG_INTERVAL_MS);
         const timeStr = ts.toTimeString().split(' ')[0] + '.' + String(ts.getMilliseconds()).padStart(3,'0');
-        line.innerHTML = '<span class="timestamp">' + timeStr + '</span> > ' + entry.msg;
+        line.innerHTML = '<span class="timestamp">' + timeStr + '</span><span class="boot-cmd-chevron">›</span><span class="boot-msg-text">' + entry.msg + '</span>';
         logArea.appendChild(line);
         logArea.scrollTop = logArea.scrollHeight;
         const pct = Math.round(((logIdx + 1) / bootLogs.length) * 100);
         if (progBar) progBar.style.width = pct + '%';
         if (pctText) pctText.innerText = pct + '%';
+        if (corePct) corePct.innerText = pct + '%';
         if (statusText) statusText.innerText = entry.msg.split('...')[0].split(':')[0];
+
+        if (entry.sub === 'node-core') setSubsystemState('boot-sub-core', 'ACTIVE', 'online');
+        else if (entry.sub === 'node-db') setSubsystemState('boot-sub-db', entry.type === 'success' ? 'READY' : 'SYNCING', entry.type === 'success' ? 'online' : 'syncing');
+        else if (entry.sub === 'node-holo') setSubsystemState('boot-sub-holo', 'ONLINE', 'online');
+        else if (entry.sub === 'node-vault') setSubsystemState('boot-sub-vault', entry.type === 'success' ? 'VERIFIED' : 'AUTH...', entry.type === 'success' ? 'online' : 'syncing');
+        else if (entry.sub === 'all') {
+            setSubsystemState('boot-sub-core', 'NOMINAL', 'online');
+            setSubsystemState('boot-sub-db', 'READY', 'online');
+            setSubsystemState('boot-sub-holo', 'ONLINE', 'online');
+            setSubsystemState('boot-sub-vault', 'VERIFIED', 'online');
+        }
         logIdx++;
     }
 
     function startPhase1(v) {
         if (phase1Fired) return; phase1Fired = true;
         v.innerHTML = '<div class="intro-hex-grid"></div>' +
+            '<div class="intro-scan-sweep"></div>' +
+            '<div class="intro-ambient-halo"></div>' +
             '<div class="intro-corner tl"></div><div class="intro-corner tr"></div>' +
             '<div class="intro-corner bl"></div><div class="intro-corner br"></div>' +
-            '<div class="intro-data-readout left" style="animation-delay:0.1s">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>CLEARANCE: OMEGA</div>' +
-            '<div class="intro-data-readout right" style="animation-delay:0.2s">KERNEL: v5.1.882<br>LATENCY: 4ms<br>UPTIME: 99.97%</div>' +
+            '<div class="intro-data-readout left visible-hud">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>CLEARANCE: OMEGA</div>' +
+            '<div class="intro-data-readout right visible-hud">KERNEL: v6.0.0<br>LATENCY: 4ms<br>UPTIME: 99.97%</div>' +
+            '<div class="intro-data-readout bottom-left visible-hud">CHAMBER: ECLIPSE_LAB<br>INDEX: 200 COMPOUNDS</div>' +
+            '<div class="intro-data-readout bottom-right visible-hud">PROTOCOL: NEURAL_LINK_v6<br>STATUS: SYNCHRONIZING</div>' +
             '<div class="intro-boot-terminal">' +
-                '<div class="intro-term-header"><div class="intro-term-dots"><span></span><span></span><span></span></div><span>ECLIPSE_KERNEL // BOOT_SEQUENCE</span></div>' +
-                '<div class="intro-log-area" id="intro-log-area"></div>' +
+                '<div class="intro-term-header">' +
+                    '<div class="intro-term-title-group">' +
+                        '<span class="boot-live-dot"></span>' +
+                        '<span class="boot-title-main">ECLIPSE_KERNEL // BOOT_SEQUENCE</span>' +
+                        '<span class="boot-ver-pill">v6.0.0</span>' +
+                    '</div>' +
+                    '<div class="intro-term-meta">' +
+                        '<span class="boot-cipher-tag">AES-512 · PORT 8832</span>' +
+                        '<button type="button" class="boot-skip-btn" id="bootSkipBtn">BYPASS <i class="fas fa-forward"></i></button>' +
+                    '</div>' +
+                '</div>' +
+                '<div class="boot-console-grid">' +
+                    '<div class="intro-log-area" id="intro-log-area"></div>' +
+                    '<div class="boot-telemetry-rail">' +
+                        '<div class="boot-core-ring-wrap">' +
+                            '<svg class="boot-core-svg" viewBox="0 0 100 100">' +
+                                '<circle class="boot-ring-track" cx="50" cy="50" r="42" />' +
+                                '<circle class="boot-ring-spin" cx="50" cy="50" r="42" />' +
+                                '<circle class="boot-ring-inner" cx="50" cy="50" r="31" />' +
+                            '</svg>' +
+                            '<div class="boot-core-readout">' +
+                                '<span class="boot-core-pct" id="intro-core-pct">0%</span>' +
+                                '<span class="boot-core-lbl">SYNC</span>' +
+                            '</div>' +
+                        '</div>' +
+                        '<div class="boot-subsystems">' +
+                            '<div class="boot-sub-row" id="boot-sub-core"><span>NEURAL_MESH</span><span class="boot-sub-state">WAIT</span></div>' +
+                            '<div class="boot-sub-row" id="boot-sub-db"><span>PHARMA_DB</span><span class="boot-sub-state">WAIT</span></div>' +
+                            '<div class="boot-sub-row" id="boot-sub-holo"><span>3D_HOLO_GPU</span><span class="boot-sub-state">WAIT</span></div>' +
+                            '<div class="boot-sub-row" id="boot-sub-vault"><span>VAULT_AUTH</span><span class="boot-sub-state">WAIT</span></div>' +
+                        '</div>' +
+                        '<div class="boot-wave-bars"><span></span><span></span><span></span><span></span><span></span><span></span><span></span><span></span></div>' +
+                    '</div>' +
+                '</div>' +
                 '<div class="intro-progress-wrap"><div class="intro-progress-bar" id="intro-progress-bar"></div></div>' +
-                '<div class="intro-progress-text"><span id="intro-status-text">INITIALIZING...</span><span id="intro-pct-text">0%</span></div>' +
+                '<div class="intro-progress-text">' +
+                    '<span class="boot-status-live"><i class="fas fa-circle-notch fa-spin"></i> <span id="intro-status-text">INITIALIZING_SUBSYSTEMS...</span></span>' +
+                    '<span class="boot-pct-num" id="intro-pct-text">0%</span>' +
+                '</div>' +
             '</div>';
         logArea = document.getElementById('intro-log-area');
         progBar = document.getElementById('intro-progress-bar');
         statusText = document.getElementById('intro-status-text');
         pctText = document.getElementById('intro-pct-text');
+        corePct = document.getElementById('intro-core-pct');
+        const skipBtn = document.getElementById('bootSkipBtn');
+        if (skipBtn) {
+            skipBtn.onclick = function() {
+                startPhase2(v);
+            };
+        }
+        pushLog();
         logTimer = setInterval(pushLog, LOG_INTERVAL_MS);
     }
 
@@ -7245,12 +7314,12 @@ function startNeuralUplink() {
         '<div class="intro-corner tl"></div><div class="intro-corner tr"></div>' +
         '<div class="intro-corner bl"></div><div class="intro-corner br"></div>' +
         '<div class="intro-data-readout left">NODE_ADDR: 0x7F3A92<br>CIPHER: AES-512-GCM<br>REGION: EU-WEST-3<br>CLEARANCE: OMEGA</div>' +
-        '<div class="intro-data-readout right">KERNEL: v5.1.882<br>LATENCY: 4ms<br>UPTIME: 99.97%<br>THREAT_LVL: NULL</div>' +
-        '<div class="intro-data-readout bottom-left">SESSION: ' + Date.now().toString(16).toUpperCase() + '<br>PROTOCOL: NEURAL_LINK_v3</div>' +
+        '<div class="intro-data-readout right">KERNEL: v6.0.0<br>LATENCY: 4ms<br>UPTIME: 99.97%<br>THREAT_LVL: NULL</div>' +
+        '<div class="intro-data-readout bottom-left">SESSION: ' + Date.now().toString(16).toUpperCase() + '<br>PROTOCOL: NEURAL_LINK_v6</div>' +
         '<div class="intro-data-readout bottom-right">TEMP: 31.2\u00B0C<br>PWR_DRAW: 847W</div>' +
         '<div class="intro-title-wrap">' +
             '<div class="intro-main-title" id="introGlitchTitle">ECLIPSE</div>' +
-            '<div style="display:flex;justify-content:center;"><div class="intro-subtitle">BIOTECH RESEARCH TERMINAL v5.1</div></div>' +
+            '<div style="display:flex;justify-content:center;"><div class="intro-subtitle">BIOTECH RESEARCH TERMINAL v6.0</div></div>' +
         '</div>';
     mount.appendChild(void0);
 
