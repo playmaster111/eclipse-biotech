@@ -47,7 +47,7 @@
     };
     animateCursor();
 
-    const interactiveElements = 'a, button, .nav-item, .nav-folder-head, input, select, .copy-btn, .ai-quick-btn, #main-logo, .lang-option, .clickable, .close-modal';
+    const interactiveElements = 'a, button, .nav-item, .nav-folder-head, .nav-category-toggle, input, select, .copy-btn, .ai-quick-btn, #main-logo, .lang-option, .lang-option-card, .lang-selected-btn, .track-toggle, .track-item, .clickable, .close-modal, .home-cat-tile, .home-carousel-card, .home-recent-pill, .suite-card, .quick-nav-pill, .holo-mode-btn, .holo-reset-btn, .stack-card, .lab-picker-item, .pinned-card, .oracle-card, .finder-card, .mode-btn, .theme-card, .recon-preset-btn';
     
     document.addEventListener('mouseover', (e) => {
         if (e.target.closest(interactiveElements)) {
@@ -57,7 +57,9 @@
     });
 
     document.addEventListener('mouseout', (e) => {
-        if (e.target.closest(interactiveElements)) {
+        const current = e.target.closest(interactiveElements);
+        const next = e.relatedTarget ? e.relatedTarget.closest(interactiveElements) : null;
+        if (current && current !== next) {
             cursor.classList.remove('hover');
             follower.classList.remove('hover');
         }

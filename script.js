@@ -35,9 +35,56 @@ window.addEventListener('mousemove', (e) => { mouse.x = e.x; mouse.y = e.y; });
 window.addEventListener('mouseout', () => { mouse.x = null; mouse.y = null; });
 
 /* ═══════════════════════════════════════════════════════════════════════════
-   BOOKMARKS & FAVORITES VAULT STATE SYSTEM
+   CORE UTILITIES, SAFETY & BOOKMARK VAULT STATE
    ═══════════════════════════════════════════════════════════════════════════ */
-let bookmarkedCompounds = new Set(JSON.parse(localStorage.getItem('eclipse_bookmarks') || '[]'));
+function escapeHtml(str) {
+    return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+}
+
+function safeJsonParse(raw, fallback) {
+    if (!raw) return fallback;
+    try {
+        const parsed = JSON.parse(raw);
+        return parsed !== null && parsed !== undefined ? parsed : fallback;
+    } catch (e) {
+        return fallback;
+    }
+}
+
+const ECLIPSE_CATEGORY_META = {
+    anabolic:        { icon: 'dna',               color: '#00f0ff' },
+    peptides:        { icon: 'syringe',           color: '#b5ff4d' },
+    nootropic:       { icon: 'brain',             color: '#ff3a5c' },
+    ancillaries:     { icon: 'capsules',          color: '#ffaa00' },
+    cannabis:        { icon: 'leaf',              color: '#39e58c' },
+    depressants:     { icon: 'moon',              color: '#bf00ff' },
+    stimulants:      { icon: 'bolt',              color: '#ff6600' },
+    sarms:           { icon: 'atom',              color: '#00d4ff' },
+    prohormones:     { icon: 'vial',              color: '#ff7733' },
+    'sex-hormones':  { icon: 'venus-mars',        color: '#ff55aa' },
+    corticosteroids: { icon: 'shield-virus',      color: '#ffd166' },
+    longevity:       { icon: 'hourglass-half',    color: '#2ceaa3' },
+    antidepressants: { icon: 'smile-beam',        color: '#6ec6ff' },
+    opioids:         { icon: 'pills',             color: '#ff4d6d' },
+    psychedelics:    { icon: 'eye',               color: '#c77dff' },
+    dissociatives:   { icon: 'cubes',             color: '#9d4edd' },
+    entactogens:     { icon: 'heart',             color: '#ff6b9d' },
+    inhalants:       { icon: 'wind',              color: '#80ed99' },
+    nps:             { icon: 'flask',             color: '#f77f00' },
+    recreational:    { icon: 'glass-martini-alt', color: '#ff9f1c' },
+    reference:       { icon: 'book-medical',      color: '#90e0ef' }
+};
+
+function getCategoryMeta(catKey) {
+    return ECLIPSE_CATEGORY_META[catKey] || { icon: 'flask', color: '#00f0ff' };
+}
+
+let bookmarkedCompounds = new Set(safeJsonParse(localStorage.getItem('eclipse_bookmarks'), []));
 
 function saveBookmarks() {
     localStorage.setItem('eclipse_bookmarks', JSON.stringify(Array.from(bookmarkedCompounds)));
@@ -188,7 +235,18 @@ class Particle {
 function initParticles() {
     particles = [];
     const isMobile = window.innerWidth <= 768;
-    PARTICLE_COUNT = isMobile ? 32 : 55;
+    const savedDensity = parseInt(localStorage.getItem('eclipse_particle_density') || '', 10);
+    const densityInput = document.getElementById('particleDensity');
+    if (densityInput && document.activeElement === densityInput) {
+        PARTICLE_COUNT = Math.max(10, Math.min(150, parseInt(densityInput.value, 10) || 55));
+        localStorage.setItem('eclipse_particle_density', String(PARTICLE_COUNT));
+    } else if (!isNaN(savedDensity) && savedDensity >= 10) {
+        PARTICLE_COUNT = savedDensity;
+        if (densityInput) densityInput.value = savedDensity;
+    } else {
+        PARTICLE_COUNT = isMobile ? 32 : 55;
+        if (densityInput) densityInput.value = PARTICLE_COUNT;
+    }
     CONNECTION_DISTANCE = isMobile ? 90 : 125;
     CONNECTION_DIST_SQ = CONNECTION_DISTANCE * CONNECTION_DISTANCE;
     for (let i = 0; i < PARTICLE_COUNT; i++) particles.push(new Particle());
@@ -227,12 +285,30 @@ initParticles();
 if (ctx) animateParticles();
 // --------------------------------
 // --- Custom Dialog System ---
-function showNotify(message, duration = 4000) {
+function showNotify(message, durationOrType = 4000) {
     const container = document.getElementById('notification-container');
     if (!container) return;
+    let duration = 4000;
+    let iconClass = 'fa-info-circle';
+    let iconColor = 'var(--accent)';
+
+    if (typeof durationOrType === 'number') {
+        duration = durationOrType;
+    } else if (durationOrType === 'error') {
+        duration = 6000;
+        iconClass = 'fa-exclamation-triangle';
+        iconColor = 'var(--red, #ff3a5c)';
+    } else if (durationOrType === 'success') {
+        iconClass = 'fa-check-circle';
+        iconColor = '#00ffaa';
+    } else if (durationOrType === 'warning') {
+        iconClass = 'fa-exclamation-circle';
+        iconColor = '#ffaa00';
+    }
+
     const toast = document.createElement('div');
     toast.className = 'notification';
-    toast.innerHTML = `<i class="fas fa-info-circle" style="margin-right: 10px; color: var(--accent)"></i> ${message}`;
+    toast.innerHTML = `<i class="fas ${iconClass}" style="margin-right: 10px; color: ${iconColor}"></i> <span>${escapeHtml(message)}</span>`;
     container.appendChild(toast);
     
     setTimeout(() => {
@@ -251,15 +327,11 @@ function showConfirm(message, onConfirm) {
     
     msgEl.innerText = message;
     modal.style.display = 'flex';
-    
-    okBtn.onclick = () => {
-        modal.style.display = 'none';
-        if (onConfirm) onConfirm();
-    };
-    
-    cancelBtn.onclick = () => {
-        modal.style.display = 'none';
-    };
+
+    const close = () => { modal.style.display = 'none'; };
+    okBtn.onclick = () => { close(); if (onConfirm) onConfirm(); };
+    cancelBtn.onclick = close;
+    modal.onclick = (e) => { if (e.target === modal) close(); };
 }
 // --------------------------------
 // --- Ambient Audio Logic ---
@@ -491,107 +563,8 @@ function mergeTranslations() {
     });
 }
 
-// Note: Security protocol decommissioned for rollback
-function startSystemBoot() {
-    const mount = document.getElementById('article-mount');
-    const sidebar = document.querySelector('.sidebar');
-    if (!mount) return;
-
-    // Intensify Background Particles
-    if (window.particleScene) {
-        window.particleCount = 400; // Boost density
-        // Logic to refresh particles if available
-    }
-
-    // Phase 1: Global Neural Overlay
-    const overlay = document.createElement('div');
-    overlay.className = 'global-neural-overlay';
-    overlay.innerHTML = `
-        <div class="scan-line-v"></div>
-        <div class="corner-frame top-left"></div>
-        <div class="corner-frame top-right"></div>
-        <div class="corner-frame bottom-left"></div>
-        <div class="corner-frame bottom-right"></div>
-        <div class="neural-data-left">NODE_ID: 0x882<br>LATENCY: 12ms<br>ENCRYPTION: AES-512</div>
-        <div class="neural-data-right">BIOTECH_CORE_STABLE<br>TEMP: 32°C<br>FAN_RPM: 4200</div>
-    `;
-    document.body.appendChild(overlay);
-
-    // Phase 2: Cinematic Splash
-    mount.innerHTML = `
-        <div class="system-splash">
-            <div class="splash-logo">
-                <span class="glitch-logo" data-text="ECLIPSE">ECLIPSE</span>
-                <span class="splash-sub">BIOTECH_CORE_v4.1.0</span>
-            </div>
-            <div class="splash-rings">
-                <div class="ring"></div>
-                <div class="ring"></div>
-                <div class="ring"></div>
-            </div>
-            <div class="splash-particles" id="splash-canvas"></div>
-        </div>
-    `;
-
-    setTimeout(() => {
-        // Phase 3: Technical Boot Log
-        mount.innerHTML = `
-            <div class="boot-sequence">
-                <div class="boot-log-wrap">
-                    <div class="boot-log-header">CRITICAL_BOOT_SEQUENCE // KERNEL_STABLE</div>
-                    <div class="boot-log" id="boot-log"></div>
-                    <div class="boot-loader">
-                        <div class="loader-bar" id="loader-bar"></div>
-                    </div>
-                </div>
-            </div>
-        `;
-        
-        const logs = [
-            "INITIALIZING_KERNEL_0x882",
-            "DECRYPTING_PHARMA_INDEX",
-            "ESTABLISHING_NEURAL_LINK",
-            "SYNCING_CLINICAL_ASSETS",
-            "BYPASSING_DECOMMISSIONED_GATE",
-            "LOADING_ECLIPSE_AI_CORE",
-            "SYSTEM_STABILIZED_READY"
-        ];
-
-        const logEl = document.getElementById('boot-log');
-        const barEl = document.getElementById('loader-bar');
-        let step = 0;
-
-        const interval = setInterval(() => {
-            if (step < logs.length) {
-                const entry = document.createElement('div');
-                entry.className = 'boot-entry';
-                entry.innerText = `> ${logs[step]}`;
-                logEl.appendChild(entry);
-                barEl.style.width = `${((step + 1) / logs.length) * 100}%`;
-                step++;
-                logEl.scrollTop = logEl.scrollHeight;
-            } else {
-                clearInterval(interval);
-                setTimeout(() => {
-                    overlay.style.opacity = '0';
-                    setTimeout(() => {
-                        overlay.remove();
-                        // Final safety check to ensure app is visible
-                        const appWindow = document.querySelector('.app-window');
-                        if (appWindow) {
-                            appWindow.style.opacity = '1';
-                            appWindow.style.filter = 'blur(0)';
-                        }
-                    }, 1000);
-                    initApp();
-                }, 500);
-            }
-        }, 200); // Fast technical log
-    }, 2500); // Splash screen duration
-}
-
 // --- Bio-ID Account System ---
-let currentUser = JSON.parse(localStorage.getItem('eclipse_user')) || null;
+let currentUser = safeJsonParse(localStorage.getItem('eclipse_user'), null);
 
 function updateBioIdUI() {
     const btnText = document.getElementById('bioIdText');
@@ -649,6 +622,8 @@ function initBioIdSystem() {
         } else {
             switchMode('login');
             bioModal.style.display = 'flex';
+            const userField = document.getElementById('bio-username');
+            if (userField) setTimeout(() => userField.focus(), 50);
         }
     };
 
@@ -656,9 +631,21 @@ function initBioIdSystem() {
         bioModal.style.display = 'none';
     };
 
+    bioModal.onclick = (e) => {
+        if (e.target === bioModal) bioModal.style.display = 'none';
+    };
+
+    const userField = document.getElementById('bio-username');
+    const passField = document.getElementById('bio-password');
+    [userField, passField].forEach(el => {
+        if (el) el.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') confirmBtn.click();
+        });
+    });
+
     confirmBtn.onclick = async () => {
-        const username = document.getElementById('bio-username').value;
-        const pass = document.getElementById('bio-password').value;
+        const username = (document.getElementById('bio-username').value || '').trim();
+        const pass = document.getElementById('bio-password').value || '';
 
         if (username.length < 3 || pass.length < 4) {
             authStatus.innerHTML = '<span style="color: var(--red)">ERROR: IDENTIFIER STRINGS TOO SHORT</span>';
@@ -675,8 +662,7 @@ function initBioIdSystem() {
                 currentUser = { username: 'Admin', access: 'admin', enrolled: 'SYSTEM_GENESIS' };
                 success = true;
             } else if (sb) {
-                // Cloud Sync Login
-                const { data, error } = await sb.from('users').select('*').eq('username', username).eq('password', pass).single();
+                const { data } = await sb.from('users').select('*').eq('username', username).eq('password', pass).single();
                 if (data) {
                     currentUser = { username: data.username, access: data.access, enrolled: data.created_at };
                     success = true;
@@ -684,28 +670,24 @@ function initBioIdSystem() {
                     authStatus.innerHTML = '<span style="color: var(--red)">ERROR: CLOUD_SYNC_INVALID_ID</span>';
                 }
             } else {
-                // Local Fallback Login
-                const stored = JSON.parse(localStorage.getItem('eclipse_registered_user'));
+                const stored = safeJsonParse(localStorage.getItem('eclipse_registered_user'), null);
                 if (stored && stored.username === username && stored.password === pass) {
                     currentUser = { username: stored.username, access: stored.access, enrolled: stored.enrolled };
                     success = true;
                 } else {
-                    authStatus.innerHTML = '<span style="color: var(--red)">ERROR: INVALID_LOCAL_ID</span>';
+                    authStatus.innerHTML = '<span style="color: var(--red)">ERROR: INVALID_LOCAL_ID (Or switch to ENROLL tab)</span>';
                 }
             }
         } else {
-            // Signup logic
             if (sb) {
-                // Cloud Sync Signup
                 const { data, error } = await sb.from('users').insert([{ username, password: pass, access: 'standard' }]).select();
                 if (error) {
-                    authStatus.innerHTML = `<span style="color: var(--red)">ERROR: CLOUD_SYNC_FAILED [${error.message}]</span>`;
+                    authStatus.innerHTML = `<span style="color: var(--red)">ERROR: CLOUD_SYNC_FAILED [${escapeHtml(error.message)}]</span>`;
                 } else {
                     currentUser = { username: data[0].username, access: data[0].access, enrolled: data[0].created_at };
                     success = true;
                 }
             } else {
-                // Local Fallback Signup
                 const newUser = { username, password: pass, access: 'standard', enrolled: new Date().toISOString() };
                 localStorage.setItem('eclipse_registered_user', JSON.stringify(newUser));
                 currentUser = { username: newUser.username, access: newUser.access, enrolled: newUser.enrolled };
@@ -721,8 +703,8 @@ function initBioIdSystem() {
                 confirmBtn.disabled = false;
                 updateBioIdUI();
                 goHome();
-                showNotify(`SUCCESS: BIO-ID [${currentUser.username.toUpperCase()}] SYNCHRONIZED.`);
-            }, 1200);
+                showNotify(`SUCCESS: BIO-ID [${currentUser.username.toUpperCase()}] SYNCHRONIZED.`, 'success');
+            }, 500);
         } else {
             confirmBtn.innerText = mode === 'login' ? 'VERIFY_ID' : 'ENROLL_ID';
             confirmBtn.disabled = false;
@@ -826,23 +808,12 @@ document.addEventListener('DOMContentLoaded', () => {
     const searchInput = document.getElementById('searchInput');
     if (searchInput) {
         // --- Autocomplete Dropdown ---
-        const CATEGORY_ICONS = {
-            anabolic:    'dna',
-            peptides:    'syringe',
-            nootropic:   'brain',
-            ancillaries: 'capsules',
-            cannabis:    'leaf',
-            depressants: 'moon',
-            stimulants:  'bolt',
-            default:     'flask'
-        };
-
         let acDropdown = null;
         let acIndex = -1;
         let acResults = [];
 
         function getIcon(item) {
-            return CATEGORY_ICONS[item.category] || CATEGORY_ICONS.default;
+            return getCategoryMeta(item.category).icon;
         }
 
         function buildDropdown(results) {
@@ -856,14 +827,14 @@ document.addEventListener('DOMContentLoaded', () => {
                 const row = document.createElement('div');
                 row.className = 'ac-item';
                 row.dataset.idx = i;
-                const aka = item.aka ? `<span class="ac-aka">${item.aka.split(',')[0].trim()}</span>` : '';
+                const aka = item.aka ? `<span class="ac-aka">${escapeHtml(item.aka.split(',')[0].trim())}</span>` : '';
                 row.innerHTML = `
                     <span class="ac-icon"><i class="fas fa-${getIcon(item)}"></i></span>
                     <span class="ac-body">
                         <span class="ac-name">${highlightMatch(item.name, searchInput.value)}</span>
                         ${aka}
                     </span>
-                    <span class="ac-badge">${item.type}</span>
+                    <span class="ac-badge">${escapeHtml(item.type || 'DATA')}</span>
                 `;
                 row.addEventListener('mousedown', (e) => {
                     e.preventDefault();
@@ -877,12 +848,13 @@ document.addEventListener('DOMContentLoaded', () => {
         }
 
         function highlightMatch(text, query) {
-            if (!query) return text;
+            const safeText = escapeHtml(text);
+            if (!query) return safeText;
             const idx = text.toLowerCase().indexOf(query.toLowerCase());
-            if (idx === -1) return text;
-            return text.slice(0, idx) +
-                `<mark class="ac-highlight">${text.slice(idx, idx + query.length)}</mark>` +
-                text.slice(idx + query.length);
+            if (idx === -1) return safeText;
+            return escapeHtml(text.slice(0, idx)) +
+                `<mark class="ac-highlight">${escapeHtml(text.slice(idx, idx + query.length))}</mark>` +
+                escapeHtml(text.slice(idx + query.length));
         }
 
         function setActive(i) {
@@ -1075,7 +1047,6 @@ document.addEventListener('DOMContentLoaded', () => {
 
         // Escape: Dismiss active overlays, search, theme panel, and modals
         if (e.key === 'Escape') {
-            // Close theme panel
             const themePanel = document.getElementById('theme-panel');
             const themeOverlay = document.getElementById('theme-panel-overlay');
             if (themePanel && themePanel.classList.contains('open')) {
@@ -1083,17 +1054,22 @@ document.addEventListener('DOMContentLoaded', () => {
                 if (themeOverlay) themeOverlay.classList.remove('open');
             }
 
-            // Close mobile search
+            ['bio-id-modal', 'confirm-modal'].forEach(id => {
+                const m = document.getElementById(id);
+                if (m && m.style.display !== 'none') m.style.display = 'none';
+            });
+            const visualsModal = document.getElementById('visualsModal');
+            if (visualsModal) visualsModal.classList.remove('active');
+            const donationModal = document.getElementById('donation-modal');
+            if (donationModal) donationModal.classList.remove('active');
+
             if (typeof window.mbnCloseSearch === 'function') {
                 window.mbnCloseSearch();
             }
 
-            // Close autocomplete dropdown
-            const acDropdown = document.querySelector('.ac-dropdown');
-            if (acDropdown) acDropdown.style.display = 'none';
+            document.querySelectorAll('.search-autocomplete').forEach(el => el.remove());
 
-            // Collapse mobile sidebar if open
-            if (window.innerWidth <= 768 && sidebar && !sidebar.classList.contains('collapsed')) {
+            if (window.innerWidth <= 1024 && sidebar && !sidebar.classList.contains('collapsed')) {
                 sidebar.classList.add('collapsed');
                 if (window.updateSidebarNavState) window.updateSidebarNavState();
             }
@@ -1258,7 +1234,27 @@ function updateWelcomeScreen() {
     }
 }
 
+window.cleanupHologram = function() {
+    if (window.holoRequestID) {
+        cancelAnimationFrame(window.holoRequestID);
+        window.holoRequestID = null;
+    }
+    if (window._holoResizeObserver) {
+        try { window._holoResizeObserver.disconnect(); } catch(e) {}
+        window._holoResizeObserver = null;
+    }
+    if (window.holoRenderer) {
+        try { window.holoRenderer.dispose(); } catch(e) {}
+        window.holoRenderer = null;
+    }
+};
+
 window.goHome = function() {
+    window.cleanupHologram();
+    if (window._homeCarouselTimer) {
+        clearInterval(window._homeCarouselTimer);
+        window._homeCarouselTimer = null;
+    }
     window.currentActiveItem = null;
     window.currentDrug = null;
 
@@ -1266,57 +1262,87 @@ window.goHome = function() {
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
-    document.getElementById('current-category').innerText = getT('index').toUpperCase();
+    const catEl = document.getElementById('current-category');
+    if (catEl) catEl.innerText = getT('index').toUpperCase();
 
     const mount = document.getElementById('article-mount');
+    if (!mount) return;
 
-    // ── Pick 6 featured compounds ──────────────────────────────────────────
-    const FEATURED_IDS = ['testosterone', 'anavar', 'hgh', 'modafinil', 'mk677', 'nandrolone'];
+    // ── Featured compounds (verified existing IDs) ──────────────────────────
+    const FEATURED_IDS = ['testosterone_enanthate', 'oxandrolone', 'somatropin', 'nandrolone_decanoate', 'modafinil', 'mk677', 'bpc157'];
     const featured = FEATURED_IDS.map(id => WIKI_DATA.find(d => d.id === id)).filter(Boolean);
-    // fallback: pick random if ids not found
-    if (featured.length < 3) {
-        const shuffle = [...WIKI_DATA].sort(() => 0.5 - Math.random()).slice(0, 6);
-        featured.push(...shuffle.slice(0, 6 - featured.length));
+    if (featured.length < 4) {
+        const extra = WIKI_DATA.filter(d => !featured.includes(d)).slice(0, 6 - featured.length);
+        featured.push(...extra);
     }
 
     // ── Recent history ─────────────────────────────────────────────────────
-    let recentIds = [];
-    try { recentIds = JSON.parse(localStorage.getItem('eclipse_history') || '[]'); } catch(e) {}
-    const recent = recentIds.slice(0, 5).map(id => WIKI_DATA.find(d => d.id === id)).filter(Boolean);
+    const recentIds = safeJsonParse(localStorage.getItem('eclipse_history'), []);
+    const recent = recentIds.slice(0, 6).map(id => WIKI_DATA.find(d => d.id === id)).filter(Boolean);
 
     // ── Stats ──────────────────────────────────────────────────────────────
     const totalCompounds = WIKI_DATA.length;
     const totalCategories = Object.keys(CATEGORIES).length;
+    const vaultItemsCount = safeJsonParse(localStorage.getItem('eclipse_vault'), []).length + bookmarkedCompounds.size;
 
-    // ── Category quick tiles ───────────────────────────────────────────────
-    const CAT_ICONS = { anabolic:'dna', peptides:'syringe', nootropic:'brain', ancillaries:'capsules', cannabis:'leaf', depressants:'moon', stimulants:'bolt' };
-    const CAT_COLORS = { anabolic:'#00f0ff', peptides:'#b5ff4d', nootropic:'#ff3a5c', ancillaries:'#ffaa00', cannabis:'#39e58c', depressants:'#bf00ff', stimulants:'#ff6600' };
-
+    // ── Category quick tiles (all 19 categories mapped cleanly) ───────────
     const catTiles = Object.entries(CATEGORIES).map(([key, cat]) => {
         const count = WIKI_DATA.filter(d => d.category === key).length;
-        const icon = CAT_ICONS[key] || 'flask';
-        const color = CAT_COLORS[key] || '#00f0ff';
+        const meta = getCategoryMeta(key);
+        const catName = getT(`cat_${key}`) !== `cat_${key}` ? getT(`cat_${key}`) : cat.name;
         return `
-            <div class="home-cat-tile" onclick="filterHomeCategory('${key}')" style="--cat-color:${color}">
-                <i class="fas fa-${icon}" style="color:${color}"></i>
-                <div class="home-cat-name">${cat.name}</div>
+            <div class="home-cat-tile" onclick="filterHomeCategory('${key}')" style="--cat-color:${meta.color}">
+                <i class="fas fa-${meta.icon}" style="color:${meta.color}"></i>
+                <div class="home-cat-name">${escapeHtml(catName)}</div>
                 <div class="home-cat-count">${count}</div>
             </div>`;
     }).join('');
 
+    // ── Clinical Suite Launchers ───────────────────────────────────────────
+    const CLINICAL_SUITE = [
+        { title: 'Cycle Architect & PK',  sub: 'Stack builder + ester curve engine', icon: 'fa-dna',          color: '#b5ff4d', fn: 'loadCoachView()' },
+        { title: 'Recon & Syringe Lab',   sub: 'Peptide / IU dosage + barrel gauge', icon: 'fa-syringe',      color: '#00f0ff', fn: 'loadReconView()', badge: 'NEW' },
+        { title: 'Bloodwork Analyzer',    sub: '12-marker panel & interventions',    icon: 'fa-vials',        color: '#ff3a5c', fn: 'loadBloodworkView()' },
+        { title: 'Compound Matrix',       sub: 'Head-to-head radar & toxicity check',icon: 'fa-balance-scale',color: '#00d4ff', fn: 'loadCompareView()' },
+        { title: 'PCT Clearance Calc',    sub: 'Half-life decay chart & SERM window',icon: 'fa-clock',        color: '#ff55aa', fn: 'loadPCTView()' },
+        { title: 'Eclipse Cortex AI',     sub: 'Heuristic pharmacology assistant',   icon: 'fa-brain',        color: '#00ffaa', fn: 'loadAIView()' },
+        { title: 'Pathology Solver',      sub: 'Symptom-to-compound cross-index',    icon: 'fa-stethoscope',  color: '#ff9d00', fn: 'loadPathologyView()' },
+        { title: 'Diet & Macro Engine',   sub: 'Anabolic nutrition & meal builder',  icon: 'fa-utensils',     color: '#ffd166', fn: 'loadNutritionView()' },
+        { title: 'Synthesis Oracle',      sub: 'Precursors, reagents & stability',   icon: 'fa-flask',        color: '#bf00ff', fn: 'loadSynthesisView()' },
+        { title: 'Lab COA Verifier',      sub: 'Simulated HPLC & assay certificate', icon: 'fa-microscope',   color: '#39e58c', fn: 'loadLabVerifierView()' },
+        { title: 'Research Vault',        sub: `${vaultItemsCount} saved & pinned records`, icon: 'fa-archive', color: '#38bdf8', fn: 'loadVaultView()' },
+        { title: 'Quick Finder',          sub: '3-step compound decision matrix',    icon: 'fa-crosshairs',   color: '#00ffaa', fn: 'loadQuickFinderView()' }
+    ];
+
+    const suiteHTML = CLINICAL_SUITE.map(tool => `
+        <div class="suite-card" onclick="${tool.fn}" style="--tool-color: ${tool.color}">
+            <div class="suite-icon" style="color:${tool.color}; border-color:${tool.color}33; background:${tool.color}14">
+                <i class="fas ${tool.icon}"></i>
+            </div>
+            <div class="suite-meta">
+                <div class="suite-title">${tool.title}${tool.badge ? `<span class="suite-badge">${tool.badge}</span>` : ''}</div>
+                <div class="suite-sub">${tool.sub}</div>
+            </div>
+            <i class="fas fa-chevron-right suite-arrow"></i>
+        </div>
+    `).join('');
+
     // ── Carousel cards ─────────────────────────────────────────────────────
     const carouselCards = featured.map((item, i) => `
         <div class="home-carousel-card ${i===0?'active':''}" data-idx="${i}" onclick="loadArticle('${item.id}')">
-            <div class="home-carousel-badge">${item.type}</div>
-            <div class="home-carousel-name">${item.name}</div>
-            <div class="home-carousel-desc">${(item.overview||'').slice(0,110)}…</div>
+            <div class="home-carousel-top">
+                <div class="home-carousel-badge">${escapeHtml(item.type)}</div>
+                <span class="home-carousel-cat"><i class="fas fa-${getCategoryMeta(item.category).icon}"></i> ${escapeHtml((CATEGORIES[item.category]?.name || item.category).toUpperCase())}</span>
+            </div>
+            <div class="home-carousel-name">${escapeHtml(item.name)}</div>
+            <div class="home-carousel-desc">${escapeHtml((item.overview||'').slice(0,130))}…</div>
             <div class="home-carousel-meta">
-                <span><i class="fas fa-tag"></i> ${item.category}</span>
+                <span>${item.esters ? `<i class="fas fa-capsules"></i> ${escapeHtml(String(item.esters).slice(0,48))}` : `<i class="fas fa-tag"></i> ${escapeHtml(item.id.toUpperCase())}`}</span>
                 <span class="home-carousel-cta">VIEW PROFILE →</span>
             </div>
         </div>`).join('');
 
-    const dots = featured.map((_,i) => `<button class="home-carousel-dot ${i===0?'active':''}" data-idx="${i}"></button>`).join('');
+    const dots = featured.map((_,i) => `<button class="home-carousel-dot ${i===0?'active':''}" data-idx="${i}" aria-label="Slide ${i+1}"></button>`).join('');
 
     // ── Recent row ─────────────────────────────────────────────────────────
     const recentHTML = recent.length ? `
@@ -1325,14 +1351,27 @@ window.goHome = function() {
             <div class="home-recent-row">
                 ${recent.map(item => `
                     <div class="home-recent-pill" onclick="loadArticle('${item.id}')">
-                        <i class="fas fa-${CAT_ICONS[item.category]||'flask'}"></i>
-                        ${item.name}
+                        <i class="fas fa-${getCategoryMeta(item.category).icon}" style="color:${getCategoryMeta(item.category).color}"></i>
+                        ${escapeHtml(item.name)}
                     </div>`).join('')}
             </div>
         </section>` : '';
 
     mount.innerHTML = `
         <div class="home-dashboard">
+
+            <!-- Command Center Top Strip -->
+            <div class="home-command-bar">
+                <div class="home-cmd-identity">
+                    <div class="home-cmd-kicker"><span class="pulse-dot"></span> ECLIPSE BIOTECH // SYSTEM COMMAND</div>
+                    <h1 class="home-cmd-title">PHARMACOLOGICAL RESEARCH & ANALYTICS CORE</h1>
+                </div>
+                <button class="home-cmd-search-btn" onclick="window.focusGlobalSearch()">
+                    <i class="fas fa-search"></i>
+                    <span>Rapid search ${totalCompounds} compounds...</span>
+                    <kbd>Ctrl K</kbd>
+                </button>
+            </div>
 
             <!-- Stats bar -->
             <div class="home-stats-bar">
@@ -1347,20 +1386,32 @@ window.goHome = function() {
                 </div>
                 <div class="home-stat-divider"></div>
                 <div class="home-stat">
-                    <span class="home-stat-val" style="font-size:0.9rem">v5.2</span>
-                    <span class="home-stat-label">DATABANK</span>
+                    <span class="home-stat-val" style="font-size:1.1rem">v6.0</span>
+                    <span class="home-stat-label">ENGINE CORE</span>
                 </div>
                 <div class="home-stat-divider"></div>
                 <div class="home-stat">
-                    <span class="home-stat-val" style="color:#39e58c; font-size:0.8rem">● ONLINE</span>
-                    <span class="home-stat-label">STATUS</span>
+                    <span class="home-stat-val" style="color:#39e58c; font-size:0.85rem">● ONLINE</span>
+                    <span class="home-stat-label">${currentUser ? 'ID: ' + escapeHtml(currentUser.username.toUpperCase()) : 'LOCAL_GUEST'}</span>
                 </div>
             </div>
 
+            <!-- Clinical Suite Grid -->
+            <section class="home-section">
+                <div class="home-section-header"><i class="fas fa-microchip"></i> CLINICAL_&_ANALYTICAL_SUITE</div>
+                <div class="home-suite-grid">${suiteHTML}</div>
+            </section>
+
             <!-- Featured carousel -->
             <section class="home-section">
-                <div class="home-section-header"><i class="fas fa-star"></i> FEATURED_COMPOUNDS</div>
-                <div class="home-carousel-wrap">
+                <div class="home-section-header">
+                    <i class="fas fa-star"></i> FEATURED_COMPOUNDS
+                    <div class="carousel-nav-arrows">
+                        <button class="carousel-arrow-btn" id="home-prev-slide" title="Previous"><i class="fas fa-chevron-left"></i></button>
+                        <button class="carousel-arrow-btn" id="home-next-slide" title="Next"><i class="fas fa-chevron-right"></i></button>
+                    </div>
+                </div>
+                <div class="home-carousel-wrap" id="home-carousel-wrap">
                     <div class="home-carousel" id="home-carousel">
                         ${carouselCards}
                     </div>
@@ -1368,23 +1419,23 @@ window.goHome = function() {
                 </div>
             </section>
 
-            <!-- Category tiles -->
-            <section class="home-section">
-                <div class="home-section-header"><i class="fas fa-th"></i> BROWSE_BY_CATEGORY</div>
-                <div class="home-cat-grid">${catTiles}</div>
-            </section>
-
             <!-- Recent -->
             ${recentHTML}
+
+            <!-- Category tiles -->
+            <section class="home-section">
+                <div class="home-section-header"><i class="fas fa-th"></i> BROWSE_BY_CATEGORY (${totalCategories})</div>
+                <div class="home-cat-grid">${catTiles}</div>
+            </section>
 
         </div>
     `;
 
     // ── Animate stat counters ──────────────────────────────────────────────
-    function animateCount(el, target, duration=1200) {
+    function animateCount(el, target, duration=900) {
         if (!el) return;
         let start = 0;
-        const step = target / (duration / 16);
+        const step = Math.max(1, target / (duration / 16));
         const timer = setInterval(() => {
             start = Math.min(start + step, target);
             el.innerText = Math.floor(start);
@@ -1394,58 +1445,88 @@ window.goHome = function() {
     setTimeout(() => {
         animateCount(document.getElementById('hs-compounds'), totalCompounds);
         animateCount(document.getElementById('hs-cats'), totalCategories);
-    }, 100);
+    }, 60);
 
-    // ── Carousel auto-cycle ────────────────────────────────────────────────
+    // ── Carousel auto-cycle with pause-on-hover & arrows ──────────────────
     let carouselIdx = 0;
     const cards = mount.querySelectorAll('.home-carousel-card');
     const dotBtns = mount.querySelectorAll('.home-carousel-dot');
+    const carouselWrap = document.getElementById('home-carousel-wrap');
 
     function setCarouselSlide(i) {
-        cards.forEach((c,j) => c.classList.toggle('active', j===i));
-        dotBtns.forEach((d,j) => d.classList.toggle('active', j===i));
-        carouselIdx = i;
+        if (!cards.length) return;
+        const target = (i + cards.length) % cards.length;
+        cards.forEach((c,j) => c.classList.toggle('active', j===target));
+        dotBtns.forEach((d,j) => d.classList.toggle('active', j===target));
+        carouselIdx = target;
     }
 
-    dotBtns.forEach((d,i) => d.addEventListener('click', (e) => { e.stopPropagation(); setCarouselSlide(i); clearInterval(carouselTimer); }));
+    const startCarouselCycle = () => {
+        if (window._homeCarouselTimer) clearInterval(window._homeCarouselTimer);
+        window._homeCarouselTimer = setInterval(() => {
+            if (!document.getElementById('home-carousel')) {
+                clearInterval(window._homeCarouselTimer);
+                return;
+            }
+            setCarouselSlide(carouselIdx + 1);
+        }, 4500);
+    };
 
-    const carouselTimer = setInterval(() => {
-        setCarouselSlide((carouselIdx + 1) % cards.length);
-    }, 4000);
+    dotBtns.forEach((d,i) => d.addEventListener('click', (e) => {
+        e.stopPropagation();
+        setCarouselSlide(i);
+        startCarouselCycle();
+    }));
 
-    // cleanup on navigation
-    mount.addEventListener('click', () => {}, { once: true });
+    const prevBtn = document.getElementById('home-prev-slide');
+    const nextBtn = document.getElementById('home-next-slide');
+    if (prevBtn) prevBtn.onclick = () => { setCarouselSlide(carouselIdx - 1); startCarouselCycle(); };
+    if (nextBtn) nextBtn.onclick = () => { setCarouselSlide(carouselIdx + 1); startCarouselCycle(); };
+
+    if (carouselWrap) {
+        carouselWrap.addEventListener('mouseenter', () => { if (window._homeCarouselTimer) clearInterval(window._homeCarouselTimer); });
+        carouselWrap.addEventListener('mouseleave', startCarouselCycle);
+    }
+    startCarouselCycle();
 };
 
-// Filter home by category — scroll sidebar to that cat
+window.focusGlobalSearch = function() {
+    if (window.innerWidth <= 1024 && typeof window.mbnOpenSearch === 'function') {
+        window.mbnOpenSearch();
+        return;
+    }
+    const sidebar = document.querySelector('.sidebar');
+    const searchInput = document.getElementById('searchInput');
+    if (sidebar && sidebar.classList.contains('collapsed')) {
+        sidebar.classList.remove('collapsed');
+        if (window.updateSidebarNavState) window.updateSidebarNavState();
+    }
+    if (searchInput) {
+        searchInput.focus();
+        searchInput.select();
+    }
+};
+
+window._openSidebarCats = window._openSidebarCats || new Set(['anabolic', 'peptides', 'ancillaries']);
+
+// Filter home by category — expand & scroll sidebar to that cat
 window.filterHomeCategory = function(catKey) {
+    window._openSidebarCats.add(catKey);
+    renderSidebar(document.getElementById('searchInput')?.value || '');
     const navEl = document.getElementById('sidebar-nav');
     if (!navEl) return;
-    const header = [...navEl.querySelectorAll('.nav-category')]
-        .find(el => el.innerText.toLowerCase().includes(CATEGORIES[catKey]?.name?.toLowerCase() || catKey));
+    const header = navEl.querySelector(`.nav-category[data-cat="${catKey}"]`);
     if (header) header.scrollIntoView({ behavior: 'smooth', block: 'start' });
-    // On mobile open the sidebar
-    if (window.innerWidth <= 1024) {
-        const sidebar = document.querySelector('.sidebar');
-        if (sidebar) sidebar.classList.remove('collapsed');
+    const sidebar = document.querySelector('.sidebar');
+    if (sidebar && sidebar.classList.contains('collapsed')) {
+        sidebar.classList.remove('collapsed');
+        if (window.updateSidebarNavState) window.updateSidebarNavState();
     }
-};
-
-// Track history for "recently viewed"
-const _origLoadArticle = window.loadArticle;
-window.loadArticle = function(id) {
-    try {
-        let hist = JSON.parse(localStorage.getItem('eclipse_history') || '[]');
-        hist = [id, ...hist.filter(x => x !== id)].slice(0, 10);
-        localStorage.setItem('eclipse_history', JSON.stringify(hist));
-    } catch(e) {}
-    return _origLoadArticle(id);
 };
 
 // -------------------------
 
 // Render Sidebar helper
-
 function renderSidebar(filter = '') {
     const navEl = document.getElementById('sidebar-nav');
     if (!navEl) return;
@@ -1454,14 +1535,58 @@ function renderSidebar(filter = '') {
     const categories = window.CATEGORIES || {};
     const wikiData = window.WIKI_DATA || [];
     const currentLang = localStorage.getItem('eclipse_lang') || 'en';
-    
-    console.log("ECLIPSE_SIDEBAR: Initializing render", { 
-        catCount: Object.keys(categories).length, 
-        wikiCount: wikiData.length,
-        filter: filter 
-    });
-    
-    // Add Dynamic Compounds
+    const isFiltering = filter.trim() !== '';
+
+    // 1. Pin Clinical Suite Utilities at Top (when not filtering)
+    if (!isFiltering) {
+        const utilHeader = document.createElement('div');
+        utilHeader.className = 'nav-category nav-category-toggle open';
+        utilHeader.innerHTML = `<span style="color:var(--accent2)">CLINICAL_SUITE</span> <i class="fas fa-chevron-down cat-chevron"></i>`;
+        const utilBody = document.createElement('div');
+        utilBody.className = 'nav-category-body open';
+
+        utilHeader.onclick = () => {
+            const isOpen = utilBody.classList.toggle('open');
+            utilHeader.classList.toggle('open', isOpen);
+        };
+
+        const UTILITIES = [
+            { id: 'ai-nav-btn',        label: '> _ECLIPSE_AI',        color: 'var(--accent)',  fn: () => loadAIView() },
+            { id: 'coach-nav-btn',     label: '> _CYCLE_ARCHITECT',   color: 'var(--accent2)', fn: () => loadCoachView() },
+            { id: 'recon-nav-btn',     label: '> _RECON_SYRINGE_LAB', color: '#00f0ff',        fn: () => loadReconView() },
+            { id: 'matrix-nav-btn',    label: '> _COMPOUND_MATRIX',   color: '#00d4ff',        fn: () => loadCompareView() },
+            { id: 'bloodwork-nav-btn', label: '> _BLOODWORK_LAB',     color: '#ff3a5c',        fn: () => loadBloodworkView() },
+            { id: 'pct-nav-btn',       label: '> _PCT_CALCULATOR',    color: '#ff55aa',        fn: () => loadPCTView() },
+            { id: 'vault-nav-btn',     label: '> _RESEARCH_VAULT',    color: '#38bdf8',        fn: () => loadVaultView() },
+            { id: 'pathology-nav-btn', label: '> _PATHOLOGY_SOLVER',  color: '#ff9d00',        fn: () => loadPathologyView() },
+            { id: 'finder-nav-btn',    label: '> _QUICK_FINDER',      color: '#00ffaa',        fn: () => loadQuickFinderView() },
+            { id: 'synthesis-nav-btn', label: '> _SYNTHESIS_ORACLE',  color: '#bf00ff',        fn: () => loadSynthesisView() },
+            { id: 'nutrition-nav-btn', label: '> _DIET_PLANNER',      color: '#ffd166',        fn: () => loadNutritionView() },
+            { id: 'lab-nav-btn',       label: '> _LAB_VERIFIER',      color: '#39e58c',        fn: () => loadLabVerifierView() },
+            { id: 'logs-nav-btn',      label: '> _SYSTEM_LOGS',       color: '#ff9d00',        fn: () => loadChangelogView() }
+        ];
+
+        UTILITIES.forEach(u => {
+            const btn = document.createElement('div');
+            btn.className = 'nav-item utility-nav-item';
+            btn.id = u.id;
+            btn.innerText = u.label;
+            btn.style.color = u.color;
+            btn.onclick = u.fn;
+            utilBody.appendChild(btn);
+        });
+
+        navEl.appendChild(utilHeader);
+        navEl.appendChild(utilBody);
+        updateVaultNavBadge();
+
+        const idxDivider = document.createElement('div');
+        idxDivider.className = 'nav-section-divider';
+        idxDivider.innerText = `COMPOUND DATABANK (${wikiData.length})`;
+        navEl.appendChild(idxDivider);
+    }
+
+    // 2. Render Dynamic Compound Categories (Collapsible when unfiltered, auto-open when searching)
     for (const [catKey, catData] of Object.entries(categories)) {
         try {
             const items = wikiData.filter(item => {
@@ -1471,210 +1596,112 @@ function renderSidebar(filter = '') {
                 const idMatch = (item.id || "").toLowerCase().includes(searchStr);
                 const folderMatch = (item.folder || "").toLowerCase().includes(searchStr);
                 const akaMatch = (item.aka || "").toLowerCase().includes(searchStr);
-                const estersMatch = (item.esters || "").toLowerCase().includes(searchStr);
+                const estersMatch = (Array.isArray(item.esters) ? item.esters.join(' ') : (item.esters || "")).toLowerCase().includes(searchStr);
                 return item.category === catKey && (nameMatch || idMatch || folderMatch || akaMatch || estersMatch);
             });
 
-        if (items.length > 0) {
-            const header = document.createElement('div');
-            header.className = 'nav-category';
-            
-            // Centralized category localization
-            const catName = getT(`cat_${catKey}`) !== `cat_${catKey}` ? getT(`cat_${catKey}`) : catData.name;
-            
-            header.innerText = catName;
-            navEl.appendChild(header);
-
-            // Group by Folder
-            const folders = {};
-            const standalone = [];
-            
-            items.forEach(item => {
-                if (item.folder) {
-                    if (!folders[item.folder]) folders[item.folder] = [];
-                    folders[item.folder].push(item);
-                } else {
-                    standalone.push(item);
-                }
-            });
-
-            // Render Nav Item Helper
-            const renderNavItem = (item, parentEl, isSub = false) => {
-                const navItemWrapper = document.createElement('div');
-                navItemWrapper.className = 'nav-item-wrapper';
-                
-                const navItem = document.createElement('div');
-                navItem.className = 'nav-item' + (isSub ? ' sub-item' : '');
-                const localizedName = item[`name_${currentLang}`] || item.name;
-                navItem.innerText = localizedName + (item.status === 'discontinued' ? ' ⚠️' : '');
-                navItem.dataset.id = item.id;
-                navItem.onclick = () => loadArticle(item.id);
-                
-                const aiBtn = document.createElement('button');
-                aiBtn.className = 'ai-quick-btn';
-                aiBtn.innerHTML = '<i class="fas fa-robot"></i>';
-                aiBtn.title = `Ask Eclipse about ${item.name}`;
-                aiBtn.onclick = (e) => {
-                    e.stopPropagation();
-                    triggerAIExplain(item.name);
-                };
-
-                navItemWrapper.appendChild(navItem);
-                navItemWrapper.appendChild(aiBtn);
-                parentEl.appendChild(navItemWrapper);
-            };
-
-            // Render Standalone
-            standalone.forEach(item => renderNavItem(item, navEl));
-
-            // Render Folders
-            for (const [folderName, folderItems] of Object.entries(folders)) {
-                const folderDiv = document.createElement('div');
-                folderDiv.className = 'nav-folder' + (filter !== '' ? ' open' : '');
-                
-                const folderHead = document.createElement('div');
-                folderHead.className = 'nav-folder-head';
-                folderHead.innerHTML = `
-                    <i class="fas fa-folder folder-icon"></i>
-                    <span>${folderName.toUpperCase()}</span>
-                    <i class="fas fa-chevron-right arrow"></i>
+            if (items.length > 0) {
+                const isCatOpen = isFiltering || window._openSidebarCats.has(catKey);
+                const meta = getCategoryMeta(catKey);
+                const header = document.createElement('div');
+                header.className = 'nav-category nav-category-toggle' + (isCatOpen ? ' open' : '');
+                header.dataset.cat = catKey;
+                const catName = getT(`cat_${catKey}`) !== `cat_${catKey}` ? getT(`cat_${catKey}`) : catData.name;
+                header.innerHTML = `
+                    <span class="cat-title-wrap"><i class="fas fa-${meta.icon}" style="color:${meta.color}; margin-right:6px; font-size:10px;"></i>${escapeHtml(catName)}</span>
+                    <span class="cat-right-meta"><span class="cat-count">${items.length}</span> <i class="fas fa-chevron-down cat-chevron"></i></span>
                 `;
-                folderHead.onclick = () => {
-                    folderDiv.classList.toggle('open');
-                    const icon = folderHead.querySelector('.folder-icon');
-                    if (folderDiv.classList.contains('open')) {
-                        icon.classList.replace('fa-folder', 'fa-folder-open');
-                    } else {
-                        icon.classList.replace('fa-folder-open', 'fa-folder');
-                    }
+
+                const catBody = document.createElement('div');
+                catBody.className = 'nav-category-body' + (isCatOpen ? ' open' : '');
+
+                header.onclick = () => {
+                    const nowOpen = catBody.classList.toggle('open');
+                    header.classList.toggle('open', nowOpen);
+                    if (nowOpen) window._openSidebarCats.add(catKey);
+                    else window._openSidebarCats.delete(catKey);
                 };
-                
-                const folderContent = document.createElement('div');
-                folderContent.className = 'nav-folder-content';
-                if (filter !== '') {
-                    folderContent.style.maxHeight = 'none'; // Ensure visibility if searching
+
+                navEl.appendChild(header);
+                navEl.appendChild(catBody);
+
+                // Group by Folder
+                const folders = {};
+                const standalone = [];
+                items.forEach(item => {
+                    if (item.folder) {
+                        if (!folders[item.folder]) folders[item.folder] = [];
+                        folders[item.folder].push(item);
+                    } else {
+                        standalone.push(item);
+                    }
+                });
+
+                const renderNavItem = (item, parentEl, isSub = false) => {
+                    const navItemWrapper = document.createElement('div');
+                    navItemWrapper.className = 'nav-item-wrapper';
+                    
+                    const navItem = document.createElement('div');
+                    navItem.className = 'nav-item' + (isSub ? ' sub-item' : '') + (window.currentActiveItem === item.id ? ' active' : '');
+                    const localizedName = item[`name_${currentLang}`] || item.name;
+                    navItem.innerText = localizedName + (item.status === 'discontinued' ? ' ⚠️' : '');
+                    navItem.dataset.id = item.id;
+                    navItem.onclick = () => loadArticle(item.id);
+                    
+                    const aiBtn = document.createElement('button');
+                    aiBtn.className = 'ai-quick-btn';
+                    aiBtn.innerHTML = '<i class="fas fa-robot"></i>';
+                    aiBtn.title = `Ask Eclipse about ${item.name}`;
+                    aiBtn.onclick = (e) => {
+                        e.stopPropagation();
+                        triggerAIExplain(item.name);
+                    };
+
+                    navItemWrapper.appendChild(navItem);
+                    navItemWrapper.appendChild(aiBtn);
+                    parentEl.appendChild(navItemWrapper);
+                };
+
+                standalone.forEach(item => renderNavItem(item, catBody));
+
+                for (const [folderName, folderItems] of Object.entries(folders)) {
+                    const folderDiv = document.createElement('div');
+                    folderDiv.className = 'nav-folder' + (isFiltering ? ' open' : '');
+                    
+                    const folderHead = document.createElement('div');
+                    folderHead.className = 'nav-folder-head';
+                    folderHead.innerHTML = `
+                        <i class="fas fa-folder${isFiltering ? '-open' : ''} folder-icon"></i>
+                        <span>${escapeHtml(folderName.toUpperCase())}</span>
+                        <i class="fas fa-chevron-right arrow"></i>
+                    `;
+                    folderHead.onclick = () => {
+                        folderDiv.classList.toggle('open');
+                        const icon = folderHead.querySelector('.folder-icon');
+                        if (folderDiv.classList.contains('open')) {
+                            icon.classList.replace('fa-folder', 'fa-folder-open');
+                        } else {
+                            icon.classList.replace('fa-folder-open', 'fa-folder');
+                        }
+                    };
+                    
+                    const folderContent = document.createElement('div');
+                    folderContent.className = 'nav-folder-content';
+                    if (isFiltering) folderContent.style.maxHeight = 'none';
+                    
+                    folderItems.forEach(item => renderNavItem(item, folderContent, true));
+                    
+                    folderDiv.appendChild(folderHead);
+                    folderDiv.appendChild(folderContent);
+                    catBody.appendChild(folderDiv);
                 }
-                
-                folderItems.forEach(item => renderNavItem(item, folderContent, true)); // True means sub-item
-                
-                folderDiv.appendChild(folderHead);
-                folderDiv.appendChild(folderContent);
-                navEl.appendChild(folderDiv);
             }
+        } catch (err) {
+            console.error("ECLIPSE_SIDEBAR: Error rendering category", catKey, err);
         }
-    } catch (err) {
-        console.error("ECLIPSE_SIDEBAR: Error rendering category", catKey, err);
-    }
-}
-
-    // Add UI/AI Utilities
-    if (filter === '') {
-        const sysHeader = document.createElement('div');
-        sysHeader.className = 'nav-category';
-        sysHeader.innerText = 'SYSTEM UTILITIES';
-        sysHeader.style.color = 'var(--accent2)';
-        navEl.appendChild(sysHeader);
-
-        const aiBtn = document.createElement('div');
-        aiBtn.className = 'nav-item';
-        aiBtn.innerText = '> _ECLIPSE_AI';
-        aiBtn.id = 'ai-nav-btn';
-        aiBtn.style.color = 'var(--accent)';
-        aiBtn.onclick = () => loadAIView();
-        navEl.appendChild(aiBtn);
-
-        const coachBtn = document.createElement('div');
-        coachBtn.className = 'nav-item';
-        coachBtn.innerText = '> _CYCLE_ARCHITECT';
-        coachBtn.id = 'coach-nav-btn';
-        coachBtn.style.color = 'var(--accent2)';
-        coachBtn.onclick = () => loadCoachView();
-        navEl.appendChild(coachBtn);
-
-        const matrixBtn = document.createElement('div');
-        matrixBtn.className = 'nav-item';
-        matrixBtn.innerText = '> _COMPOUND_MATRIX';
-        matrixBtn.id = 'matrix-nav-btn';
-        matrixBtn.style.color = '#00f0ff'; // Neon Cyan for Comparison Matrix
-        matrixBtn.onclick = () => loadCompareView();
-        navEl.appendChild(matrixBtn);
-
-        const vaultBtn = document.createElement('div');
-        vaultBtn.className = 'nav-item';
-        vaultBtn.innerText = '> _RESEARCH_VAULT';
-        vaultBtn.id = 'vault-nav-btn';
-        vaultBtn.style.color = '#00d4ff';
-        vaultBtn.onclick = () => loadVaultView();
-        navEl.appendChild(vaultBtn);
-        updateVaultNavBadge();
-
-        const pathologyBtn = document.createElement('div');
-        pathologyBtn.className = 'nav-item';
-        pathologyBtn.innerText = '> _PATHOLOGY_SOLVER';
-        pathologyBtn.id = 'pathology-nav-btn';
-        pathologyBtn.style.color = '#ff9d00'; // Amber/Gold for clinical look
-        pathologyBtn.onclick = () => loadPathologyView();
-        navEl.appendChild(pathologyBtn);
-
-        const bloodworkBtn = document.createElement('div');
-        bloodworkBtn.className = 'nav-item';
-        bloodworkBtn.innerText = '> _BLOODWORK_LAB';
-        bloodworkBtn.id = 'bloodwork-nav-btn';
-        bloodworkBtn.style.color = '#ff3a5c';
-        bloodworkBtn.onclick = () => loadBloodworkView();
-        navEl.appendChild(bloodworkBtn);
-
-        const finderBtn = document.createElement('div');
-        finderBtn.className = 'nav-item';
-        finderBtn.innerText = '> _QUICK_FINDER';
-        finderBtn.id = 'finder-nav-btn';
-        finderBtn.style.color = '#00ffaa'; // Neon Green for recommendation
-        finderBtn.onclick = () => loadQuickFinderView();
-        navEl.appendChild(finderBtn);
-
-        const synthesisBtn = document.createElement('div');
-        synthesisBtn.className = 'nav-item';
-        synthesisBtn.innerText = '> _SYNTHESIS_ORACLE';
-        synthesisBtn.id = 'synthesis-nav-btn';
-        synthesisBtn.style.color = '#bf00ff';
-        synthesisBtn.onclick = () => loadSynthesisView();
-        navEl.appendChild(synthesisBtn);
-
-        const nutritionBtn = document.createElement('div');
-        nutritionBtn.className = 'nav-item';
-        nutritionBtn.innerText = '> _DIET_PLANNER';
-        nutritionBtn.id = 'nutrition-nav-btn';
-        nutritionBtn.style.color = '#ff9d00';
-        nutritionBtn.onclick = () => loadNutritionView();
-        navEl.appendChild(nutritionBtn);
-
-        const pctBtn = document.createElement('div');
-        pctBtn.className = 'nav-item';
-        pctBtn.innerText = '> _PCT_CALCULATOR';
-        pctBtn.id = 'pct-nav-btn';
-        pctBtn.style.color = '#ff3a5c'; // Red for PCT
-        pctBtn.onclick = () => loadPCTView();
-        navEl.appendChild(pctBtn);
-
-        const labBtn = document.createElement('div');
-        labBtn.className = 'nav-item';
-        labBtn.innerText = '> _LAB_VERIFIER';
-        labBtn.id = 'lab-nav-btn';
-        labBtn.style.color = '#00ff00'; // Green for lab
-        labBtn.onclick = () => loadLabVerifierView();
-        navEl.appendChild(labBtn);
-
-        const logBtn = document.createElement('div');
-        logBtn.className = 'nav-item';
-        logBtn.innerText = '> _SYSTEM_LOGS';
-        logBtn.id = 'logs-nav-btn';
-        logBtn.style.color = '#ff9d00'; // Amber for system logs
-        logBtn.onclick = () => loadChangelogView();
-        navEl.appendChild(logBtn);
     }
 
-    // Add Support Button
-    if (filter === '') {
+    if (!isFiltering) {
         const supportWrap = document.createElement('div');
         supportWrap.className = 'donate-trigger-wrap';
         supportWrap.innerHTML = `
@@ -1689,7 +1716,7 @@ function renderSidebar(filter = '') {
         const empty = document.createElement('div');
         empty.className = 'nav-item';
         empty.style.color = 'var(--muted)';
-        empty.innerText = filter === '' ? '> NO_RECORDS_FOUND' : '> NO_MATCHES_FOUND';
+        empty.innerText = !isFiltering ? '> NO_RECORDS_FOUND' : '> NO_MATCHES_FOUND';
         navEl.appendChild(empty);
     }
 }
@@ -1726,6 +1753,7 @@ function signalTransfer() {
 
 // Load AI View
 function loadAIView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('mbn-ai');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -1734,35 +1762,39 @@ function loadAIView() {
     document.getElementById('current-category').innerText = "ECLIPSE_CORTEX_AI";
 
     const mount = document.getElementById('article-mount');
-    
-    if (!currentUser) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-brain"></i></div>
-                <h2 class="glitch-small" data-text="NEURAL_LINK_FAILED" style="color: var(--red)">NEURAL_LINK_FAILED</h2>
-                <p style="max-width: 400px; line-height: 1.6; margin-bottom: 25px;">The Cortex AI requires a secure neural handshake via a verified BIO-ID to process heuristic research queries.</p>
-                <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn">ENROLL_BIO_ID_FOR_ACCESS</button>
-            </div>
-        `;
-        return;
-    }
-    
+    const guestStrip = !currentUser ? `
+        <div class="guest-notice-strip">
+            <span><i class="fas fa-user-secret"></i> GUEST_RESEARCH_SESSION // Local heuristic engine active</span>
+            <button onclick="document.getElementById('bioIdBtn').click()" class="mini-auth-btn">SIGN IN BIO-ID</button>
+        </div>` : '';
+
+    const quickPrompts = [
+        'Explain Testosterone Enanthate clinical use',
+        'Trenbolone risks & toxicity',
+        'Anavar dosage and liver impact',
+        'How does BPC-157 work?'
+    ];
+
     mount.innerHTML = `
         <div class="ai-chat-container">
+            ${guestStrip}
             <div class="ai-header">
-                <h2><span class="glitch" data-text="ECLIPSE AI">ECLIPSE AI</span> ENGINE v1.0</h2>
+                <h2><span class="glitch" data-text="ECLIPSE AI">ECLIPSE AI</span> CORTEX v3.2</h2>
                 <p>Query the Eclipse Biotech databanks regarding pharmacology, interactions, and kinetics.</p>
+                <div class="ai-prompt-chips">
+                    ${quickPrompts.map(p => `<button class="ai-chip-btn" onclick="window.askQuickAI(this.dataset.q)" data-q="${escapeHtml(p)}">${escapeHtml(p)}</button>`).join('')}
+                </div>
             </div>
             
             <div class="chat-history" id="chatHistory">
                 <div class="chat-msg ai">
                     <div class="msg-sender">ECLIPSE_AI</div>
-                    <div class="msg-text">Eclipse Biotech databanks connected. I can analyze profiles for ${WIKI_DATA.length} compounds. What do you need to know?</div>
+                    <div class="msg-text">Eclipse Biotech databanks connected. I can analyze clinical profiles, kinetics, and safety data across <strong>${WIKI_DATA.length} compounds</strong>. Select a prompt above or enter any substance query below.</div>
                 </div>
             </div>
 
             <div class="chat-input-area">
-                <input type="text" id="aiChatInput" placeholder="Ask about risks, mechanisms, or protocols..." autocomplete="off">
+                <input type="text" id="aiChatInput" placeholder="Ask about risks, mechanisms, dosages, or compounds..." autocomplete="off">
                 <button class="cyber-btn" onclick="submitAIQuery()" style="margin-top: 0; width: 120px; font-size: 12px; padding: 0;">TRANSMIT</button>
             </div>
         </div>
@@ -1778,6 +1810,14 @@ function loadAIView() {
         }
     }, 100);
 }
+
+window.askQuickAI = function(promptText) {
+    const input = document.getElementById('aiChatInput');
+    if (input) {
+        input.value = promptText;
+        submitAIQuery();
+    }
+};
 
 // --- AI Cortex Engine Implementation (v3.0) ---
 let aiSession = {
@@ -1812,11 +1852,11 @@ window.submitAIQuery = function() {
         const history = document.getElementById('chatHistory');
         if(!history) return;
         
-        // Add User Message
+        // Add User Message (safely escaped)
         history.insertAdjacentHTML('beforeend', `
             <div class="chat-msg user">
                 <div class="msg-sender">USER</div>
-                <div class="msg-text">${query}</div>
+                <div class="msg-text">${escapeHtml(query)}</div>
             </div>
         `);
 
@@ -1836,14 +1876,14 @@ window.submitAIQuery = function() {
         `);
         history.scrollTop = history.scrollHeight;
 
-        // Simulate thinking steps
+        // Simulate thinking steps (fast, crisp cadence)
         const logEl = document.getElementById(`${typingId}_log`);
         let stepIdx = 0;
         
         const logInterval = setInterval(() => {
             try {
                 if (stepIdx < thoughtLog.length) {
-                    if (logEl) logEl.insertAdjacentHTML('beforeend', `<div>> ${thoughtLog[stepIdx]}</div>`);
+                    if (logEl) logEl.insertAdjacentHTML('beforeend', `<div>> ${escapeHtml(thoughtLog[stepIdx])}</div>`);
                     stepIdx++;
                     history.scrollTop = history.scrollHeight;
                 } else {
@@ -1854,7 +1894,7 @@ window.submitAIQuery = function() {
                 console.error("AI Thought Log Failure:", err);
                 clearInterval(logInterval);
             }
-        }, 300 + Math.random() * 300);
+        }, 160 + Math.random() * 140);
     } catch (e) {
         console.error("AI Submission Failure:", e);
     }
@@ -1868,13 +1908,16 @@ function finishAIResponse(query, typingId) {
 
         const response = generateAIResponse(query);
         if (history) {
+            const lastName = aiSession.lastCompound ? escapeHtml(aiSession.lastCompound.name) : '';
+            const lastId = aiSession.lastCompound ? escapeHtml(aiSession.lastCompound.id) : '';
             history.insertAdjacentHTML('beforeend', `
                 <div class="chat-msg ai">
                     <div class="msg-sender">ECLIPSE_AI</div>
                     <div class="msg-text">${response}</div>
                     <div class="msg-actions">
                         <button class="action-btn" onclick="copyToClipboard(this)">COPY_REPORT</button>
-                        <button class="action-btn" onclick="triggerAIExplain('${aiSession.lastCompound ? aiSession.lastCompound.name : ''}')">DEEP_DIVE</button>
+                        ${lastName ? `<button class="action-btn" data-compound="${lastName}" onclick="triggerAIExplain(this.dataset.compound)">DEEP_DIVE</button>` : ''}
+                        ${lastId ? `<button class="action-btn" onclick="loadArticle('${lastId}')">OPEN_PROFILE</button>` : ''}
                     </div>
                 </div>
             `);
@@ -2019,52 +2062,55 @@ function generateAIResponse(q) {
     if (identifiedCompound) {
         aiSession.lastCompound = identifiedCompound; // Store for next turn
         const c = identifiedCompound;
-        const msgHeader = `<div class="msg-meta">[TARGET: ${originalTerm}]</div>`;
+        const msgHeader = `<div class="msg-meta">[TARGET: ${escapeHtml(originalTerm)}]</div>`;
+        const expRange = (c.experimental && (c.experimental.b || c.experimental.a))
+            ? `${escapeHtml(c.experimental.b || 'N/A')} — ${escapeHtml(c.experimental.a || 'N/A')}`
+            : 'N/A (No experimental performance range documented)';
         
-        // --- New: Full Synthesis Deep Dive (ASK_ECLIPSE trigger) ---
+        // --- Full Synthesis Deep Dive (ASK_ECLIPSE trigger) ---
         if (query.includes('pharmacological profile') || query.includes('clinical use') || (query.match(/explain|describe|tell me about|analyze/) && query.length > 20)) {
             let report = `${msgHeader}`;
             report += `<div class="ai-report-section">`;
             report += `<div class="report-header">[REPORT_SUMMARY]</div>`;
-            report += `<p>${c.overview}</p>`;
+            report += `<p>${escapeHtml(c.overview || 'No summary available.')}</p>`;
             report += `</div>`;
             
             report += `<div class="ai-report-section">`;
             report += `<div class="report-header">[KINETIC_MECHANISM]</div>`;
-            report += `<p><strong>Primary Function:</strong> ${c.primaryUses}<br><br>${c.mechanism}</p>`;
+            report += `<p><strong>Primary Function:</strong> ${escapeHtml(c.primaryUses || 'N/A')}<br><br>${escapeHtml(c.mechanism || 'N/A')}</p>`;
             report += `</div>`;
             
             report += `<div class="ai-report-section">`;
             report += `<div class="report-header">[PHYSIOLOGICAL_RISKS]</div>`;
-            report += `<p style="color:var(--red)">${c.risks}</p>`;
+            report += `<p style="color:var(--red)">${escapeHtml(c.risks || 'Standard clinical precautions apply.')}</p>`;
             report += `</div>`;
             
             report += `<div class="ai-report-section">`;
             report += `<div class="report-header">[DOSAGE_METRICS]</div>`;
-            report += `<p><strong>Clinical Baseline:</strong> ${c.dosage}<br><strong>Performance Observed:</strong> ${c.experimental.b} — ${c.experimental.a}</p>`;
+            report += `<p><strong>Clinical Baseline:</strong> ${escapeHtml(c.dosage || 'N/A')}<br><strong>Performance Observed:</strong> ${expRange}</p>`;
             report += `</div>`;
             
-            report += `<div class="ai-suggestion">Analysis complete. Would you like to cross-reference this profile with its respective cycle archetypes?</div>`;
+            report += `<div class="ai-suggestion">Analysis complete. Use OPEN_PROFILE below to inspect 3D modeling and impact telemetry.</div>`;
             return report;
         }
 
         // Intent: Risks
         if (query.match(/side effect|risk|danger|safe|bad|harm|toxic/)) {
-            return `${msgHeader}Analysis of <strong>${c.name}</strong> reveals the following physiological risks:<br><br><span style="color:var(--red)">${c.risks}</span><br><br><span class="ai-suggestion">Would you like me to analyze the specific cardiovascular impact zones for this compound?</span>`;
+            return `${msgHeader}Analysis of <strong>${escapeHtml(c.name)}</strong> reveals the following physiological risks:<br><br><span style="color:var(--red)">${escapeHtml(c.risks || 'No specific adverse profile indexed.')}</span>`;
         }
         
         // Intent: Dosage
         if (query.match(/dose|dosage|how much|take|mg|range|amount/)) {
-            return `${msgHeader}The clinical prescribed dosage for <strong>${c.name}</strong> is: ${c.dosage}. <br><br><span style="color:var(--muted)">Performance observation data suggests common ranges from ${c.experimental.b} to ${c.experimental.a}.</span><br><br><span class="ai-suggestion">Shall I cross-reference this with a typical beginner or advanced cycle protocol?</span>`;
+            return `${msgHeader}The clinical prescribed dosage for <strong>${escapeHtml(c.name)}</strong> is: ${escapeHtml(c.dosage || 'N/A')}. <br><br><span style="color:var(--muted)">Observed research range: ${expRange}.</span>`;
         }
         
         // Intent: Mechanism
         if (query.match(/work|mechanism|how does|science|action/)) {
-            return `${msgHeader}<strong>Mechanism of Action for ${c.name}:</strong> ${c.mechanism}<br><br><span class="ai-suggestion">Would you like to see the molecular synthesis blueprint for this substance?</span>`;
+            return `${msgHeader}<strong>Mechanism of Action for ${escapeHtml(c.name)}:</strong> ${escapeHtml(c.mechanism || 'Mechanism not indexed.')}`;
         }
 
         // Catch-all for drug identification
-        return `${msgHeader}<strong>${c.name}</strong> (${c.type}) is primarily used for: ${c.primaryUses}. <br><br>${c.overview}`;
+        return `${msgHeader}<strong>${escapeHtml(c.name)}</strong> (${escapeHtml(c.type || 'Compound')}) is primarily used for: ${escapeHtml(c.primaryUses || 'N/A')}. <br><br>${escapeHtml(c.overview || '')}`;
     }
 
     // Step 2: General queries
@@ -2084,13 +2130,56 @@ window.scrollToSection = function(id) {
     }
 };
 
+function getItemField(item, field) {
+    if (!item) return '';
+    return item[`${field}_${currentLang}`]
+        || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang][field])
+        || item[field]
+        || '';
+}
+
+window.openCompareWith = function(id) {
+    window._comparePresetA = id;
+    loadCompareView();
+};
+
+window.addToStackAndOpen = function(id) {
+    const item = WIKI_DATA.find(x => x.id === id);
+    if (!item) return;
+    if (!customStack.some(s => s.id === id)) {
+        customStack.push({
+            id: item.id,
+            name: item.name,
+            type: item.type,
+            dosage: getDefaultCompoundDose(item),
+            weeks: 12,
+            freq: getDefaultCompoundFreq(item)
+        });
+    }
+    loadCoachView();
+    switchCoachMode('manual');
+    showNotify(`${item.name} added to Protocol Laboratory.`, 'success');
+};
+
 // Load Article into Main Mount
-function loadArticle(id) {
+window.loadArticle = function(id) {
+    window.cleanupHologram();
+    if (window._homeCarouselTimer) {
+        clearInterval(window._homeCarouselTimer);
+        window._homeCarouselTimer = null;
+    }
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
     const item = WIKI_DATA.find(x => x.id === id);
     if (!item) return;
+
+    // Record recently viewed history
+    try {
+        let hist = safeJsonParse(localStorage.getItem('eclipse_history'), []);
+        hist = [id, ...hist.filter(x => x !== id)].slice(0, 10);
+        localStorage.setItem('eclipse_history', JSON.stringify(hist));
+    } catch(e) {}
 
     window.currentDrug = item;
     window.currentActiveItem = id;
@@ -2100,59 +2189,85 @@ function loadArticle(id) {
         if(el.dataset.id === id) el.classList.add('active');
     });
 
-    document.getElementById('current-category').innerText = CATEGORIES[item.category].name.toUpperCase();
+    const catDisplay = CATEGORIES[item.category]?.name || item.category || 'INDEX';
+    document.getElementById('current-category').innerText = catDisplay.toUpperCase();
 
     const mount = document.getElementById('article-mount');
-    
-    // Clear everything so we can swap between AI and Wiki views seamlessly
     mount.innerHTML = '';
-    
-    // Generate Pros/Cons and Cycle HTML if data exists
-    const prosConsHTML = (item.benefits || item.risks) ? `
+
+    const benefitsText = getItemField(item, 'benefits');
+    const risksText = getItemField(item, 'risks');
+    const cycleText = getItemField(item, 'cycleExamples');
+    const overviewText = getItemField(item, 'overview');
+    const mechanismText = getItemField(item, 'mechanism');
+    const synthesisText = getItemField(item, 'synthesis');
+    const aestheticText = getItemField(item, 'aestheticProfile');
+    const targetsText = getItemField(item, 'physiologicalTargets');
+    const sensoryText = getItemField(item, 'sensoryImpact');
+    const primaryUsesText = getItemField(item, 'primaryUses');
+    const dosageText = getItemField(item, 'dosage');
+    const displayName = getItemField(item, 'name') || item.name;
+
+    const prosConsHTML = (benefitsText || risksText) ? `
         <div id="sec-proscons" class="pros-cons-grid">
             <div class="pro-con-box pro">
                 <div class="box-header">+ ${currentLang === 'en' ? 'OBSERVED BENEFITS' : getT('status_safe').toUpperCase() + ' / ' + getT('dosage_clinical').toUpperCase()}</div>
-                <div class="box-content">${item[`benefits_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].benefits) || item.benefits || getT('not_applicable')}</div>
+                <div class="box-content">${benefitsText || getT('not_applicable')}</div>
             </div>
             <div class="pro-con-box con">
                 <div class="box-header">- ${getT('risks').toUpperCase()}</div>
-                <div class="box-content">${item[`risks_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].risks) || item.risks || getT('not_applicable')}</div>
+                <div class="box-content">${risksText || getT('not_applicable')}</div>
             </div>
         </div>
     ` : '';
 
-    const cycleHTML = item.cycleExamples ? `
+    const cycleHTML = cycleText ? `
         <section id="sec-cycles" class="cycle-archetypes">
             <h2>${getT('dosage_experimental')}</h2>
             <div class="disclaimer">${getT('experimental_warning')}</div>
-            <p>${item[`cycleExamples_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].cycleExamples) || item.cycleExamples}</p>
+            <p>${cycleText}</p>
         </section>
     ` : '';
 
-    // Logic for Hologram Asset Type
+    // Smart Hologram Asset Type selection across all 19 categories
     let holoType = 'molecule';
-    if (item.folder === 'Oral Anabolics' || item.id === 'oxandrolone' || item.id === 'stanozolol') holoType = 'pill';
-    if (item.category === 'peptides' || item.folder === 'Growth Factors') holoType = 'dna';
-    if (item.category === 'ancillaries' || item.folder === 'Sourcing & Cultivation Hubs') holoType = 'vial';
+    const typeLower = (item.type || '').toLowerCase();
+    const folderLower = (item.folder || '').toLowerCase();
+    const dosageLower = (item.dosage || '').toLowerCase();
+    if (typeLower.includes('oral') || folderLower.includes('oral') || dosageLower.includes('tablet') || dosageLower.includes('capsule') || item.id === 'oxandrolone' || item.id === 'stanozolol') {
+        holoType = 'pill';
+    }
+    if (item.category === 'peptides' || item.category === 'longevity' || folderLower.includes('growth')) {
+        holoType = 'dna';
+    }
+    if (typeLower.includes('injectable') || folderLower.includes('injectable') || item.category === 'ancillaries' || folderLower.includes('sourcing') || item.id.includes('enanthate') || item.id.includes('cypionate') || item.id.includes('propionate') || item.id.includes('decanoate') || item.id.includes('acetate')) {
+        holoType = 'vial';
+    }
+
+    const showReconBtn = holoType === 'dna' || holoType === 'vial' || item.category === 'peptides';
 
     const hologramHTML = `
         <div class="hologram-viewport">
             <div id="hologram-canvas-container"></div>
             <div class="hologram-grid-floor"></div>
             <div class="hologram-data-stream">
-                ${getT('id_header')}: ${item.id.toUpperCase()}<br>
+                ${getT('id_header')}: ${escapeHtml(item.id.toUpperCase())}<br>
                 GEO_TYPE: <span id="holo-mesh-label">${holoType.toUpperCase()}</span>_HD<br>
                 AUTH: BIOTECH_ADMIN<br>
-                STATUS: ${item.status.toUpperCase()}
+                STATUS: ${escapeHtml((item.status || 'active').toUpperCase())}
             </div>
             <div class="holo-mode-pills">
-                <button class="holo-mode-btn ${holoType==='molecule'?'active':''}" onclick="event.stopPropagation(); initHologram('molecule')" title="Steroid Backbone Model">MOL</button>
+                <button class="holo-mode-btn ${holoType==='molecule'?'active':''}" onclick="event.stopPropagation(); initHologram('molecule')" title="Steroid / Molecular Structure">MOL</button>
                 <button class="holo-mode-btn ${holoType==='pill'?'active':''}" onclick="event.stopPropagation(); initHologram('pill')" title="Oral Nanotech Capsule">CAPSULE</button>
                 <button class="holo-mode-btn ${holoType==='vial'?'active':''}" onclick="event.stopPropagation(); initHologram('vial')" title="Injectable Glass Ampoule">VIAL</button>
                 <button class="holo-mode-btn ${holoType==='dna'?'active':''}" onclick="event.stopPropagation(); initHologram('dna')" title="Peptide Double Helix">DNA</button>
             </div>
             <div class="holo-ctrl-hint"><i class="fas fa-arrows-alt"></i> 3D DRAG • ZOOM</div>
-            <button class="holo-reset-btn" onclick="event.stopPropagation(); window.resetHoloOrientation()" title="Reset 3D View"><i class="fas fa-compress-arrows-alt"></i></button>
+            <div class="holo-util-btns">
+                <button class="holo-reset-btn ${window.holoAutoRotate !== false ? 'active-util' : ''}" id="holo-spin-btn" onclick="event.stopPropagation(); window.toggleHoloSpin()" title="Toggle Auto-Rotate"><i class="fas fa-sync-alt"></i></button>
+                <button class="holo-reset-btn ${window.holoWireframe ? 'active-util' : ''}" id="holo-wire-btn" onclick="event.stopPropagation(); window.toggleHoloWireframe()" title="Toggle X-Ray Wireframe"><i class="fas fa-project-diagram"></i></button>
+                <button class="holo-reset-btn" onclick="event.stopPropagation(); window.resetHoloOrientation()" title="Reset 3D View"><i class="fas fa-compress-arrows-alt"></i></button>
+            </div>
             <div class="hologram-scanline"></div>
             <div class="hologram-laser"></div>
             <div class="hologram-flare"></div>
@@ -2163,25 +2278,32 @@ function loadArticle(id) {
         <article class="wiki-article">
             <header class="article-header">
                 <div class="header-main">
-                    <h1>${item[`name_${currentLang}`] || item.name}</h1>
+                    <h1>${escapeHtml(displayName)}</h1>
                     <div class="header-actions">
                         ${getBookmarkStarHtml(item.id)}
-                        <button class="cyber-btn wiki-ai-consult" onclick="triggerAIExplain('${item[`name_${currentLang}`] || item.name}')">
+                        <button class="cyber-btn wiki-action-sm" onclick="window.addToStackAndOpen('${escapeHtml(item.id)}')" title="Add to Cycle Protocol Lab">
+                            <i class="fas fa-plus"></i> STACK
+                        </button>
+                        <button class="cyber-btn wiki-action-sm" onclick="window.openCompareWith('${escapeHtml(item.id)}')" title="Compare in Matrix">
+                            <i class="fas fa-balance-scale"></i> VS
+                        </button>
+                        ${showReconBtn ? `<button class="cyber-btn wiki-action-sm" onclick="loadReconView('${escapeHtml(item.id)}')" title="Reconstitution & Syringe Calculator"><i class="fas fa-syringe"></i> RECON</button>` : ''}
+                        <button class="cyber-btn wiki-ai-consult" data-compound="${escapeHtml(displayName)}" onclick="triggerAIExplain(this.dataset.compound)">
                             <i class="fas fa-brain"></i> ${getT('ask_ai') || 'ASK_ECLIPSE'}
                         </button>
                     </div>
                 </div>
                 <div class="badges">
-                    <span class="badge cat">${getT(item.type.toLowerCase()) || item.type}</span>
-                    <span class="badge" style="${item.status === 'discontinued' ? 'color: var(--red); border-color: var(--red)' : ''}">${getT(item.status.toLowerCase()) || item.status.toUpperCase()}</span>
-                    ${item.esters ? `<span class="badge" style="border-color: var(--accent2); color: var(--accent2)">${item[`esters_${currentLang}`] || item.esters.replace(/[\(\)]/g, '')}</span>` : ''}
+                    <span class="badge cat">${getT((item.type || '').toLowerCase()) || escapeHtml(item.type)}</span>
+                    <span class="badge" style="${item.status === 'discontinued' ? 'color: var(--red); border-color: var(--red)' : ''}">${getT((item.status || '').toLowerCase()) || escapeHtml((item.status || 'ACTIVE').toUpperCase())}</span>
+                    ${item.esters ? `<span class="badge" style="border-color: var(--accent2); color: var(--accent2)">${escapeHtml(String(item[`esters_${currentLang}`] || item.esters).replace(/[\(\)]/g, ''))}</span>` : ''}
                 </div>
-                ${item.aka ? `<div class="aka-row"><i class="fas fa-tags"></i> AKA: <span class="aka-names">${item.aka}</span></div>` : ''}
+                ${item.aka ? `<div class="aka-row"><i class="fas fa-tags"></i> AKA: <span class="aka-names">${escapeHtml(item.aka)}</span></div>` : ''}
                 <div class="article-quick-nav">
                     <button class="quick-nav-pill" onclick="window.scrollToSection('sec-overview')"><i class="fas fa-file-alt"></i> ${getT('overview').toUpperCase()}</button>
                     <button class="quick-nav-pill" onclick="window.scrollToSection('sec-mechanism')"><i class="fas fa-cogs"></i> ${getT('mechanism').toUpperCase()}</button>
-                    ${(item.benefits || item.risks) ? `<button class="quick-nav-pill" onclick="window.scrollToSection('sec-proscons')"><i class="fas fa-shield-alt"></i> ${currentLang === 'en' ? 'BENEFITS & RISKS' : (getT('status_safe') + ' / ' + getT('risks')).toUpperCase()}</button>` : ''}
-                    ${item.cycleExamples ? `<button class="quick-nav-pill" onclick="window.scrollToSection('sec-cycles')"><i class="fas fa-dna"></i> ${getT('dosage_experimental').toUpperCase()}</button>` : ''}
+                    ${(benefitsText || risksText) ? `<button class="quick-nav-pill" onclick="window.scrollToSection('sec-proscons')"><i class="fas fa-shield-alt"></i> ${currentLang === 'en' ? 'BENEFITS & RISKS' : (getT('status_safe') + ' / ' + getT('risks')).toUpperCase()}</button>` : ''}
+                    ${cycleText ? `<button class="quick-nav-pill" onclick="window.scrollToSection('sec-cycles')"><i class="fas fa-dna"></i> ${getT('dosage_experimental').toUpperCase()}</button>` : ''}
                     <button class="quick-nav-pill" onclick="window.scrollToSection('sec-clinical')"><i class="fas fa-notes-medical"></i> ${getT('clinical_profile').toUpperCase()}</button>
                 </div>
             </header>
@@ -2191,44 +2313,44 @@ function loadArticle(id) {
                     ${hologramHTML}
                     <section id="sec-overview" style="margin-top: 30px;">
                         <h2>${getT('overview')}</h2>
-                        <p>${item[`overview_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].overview) || item.overview}</p>
+                        <p>${overviewText}</p>
                     </section>
                     
                     <section id="sec-mechanism">
                         <h2>${getT('mechanism')}</h2>
-                        <p>${item[`mechanism_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].mechanism) || item.mechanism}</p>
+                        <p>${mechanismText}</p>
                     </section>
 
-                    ${item.synthesis ? `
+                    ${synthesisText ? `
                     <section>
                         <h2>${getT('synthesis')}</h2>
-                        <p>${item[`synthesis_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].synthesis) || item.synthesis}</p>
+                        <p>${synthesisText}</p>
                     </section>
                     ` : ''}
 
-                    ${item.aestheticProfile ? `
+                    ${aestheticText ? `
                     <section class="aesthetic-section">
                         <h2><i class="fas fa-eye"></i> ${getT('aesthetic_profile')}</h2>
                         <div class="aesthetic-card">
-                            <p>${item[`aestheticProfile_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].aestheticProfile) || item.aestheticProfile}</p>
+                            <p>${aestheticText}</p>
                         </div>
                     </section>
                     ` : ''}
 
-                    ${item.physiologicalTargets ? `
+                    ${targetsText ? `
                     <section class="targets-section">
                         <h2><i class="fas fa-bullseye"></i> ${getT('physiological_targets')}</h2>
                         <div class="targets-card">
-                            <p>${item[`physiologicalTargets_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].physiologicalTargets) || item.physiologicalTargets}</p>
+                            <p>${targetsText}</p>
                         </div>
                     </section>
                     ` : ''}
 
-                    ${item.sensoryImpact ? `
+                    ${sensoryText ? `
                     <section class="sensory-section">
                         <h2><i class="fas fa-brain"></i> ${getT('sensory_impact')}</h2>
                         <div class="sensory-card">
-                            <p>${item[`sensoryImpact_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].sensoryImpact) || item.sensoryImpact}</p>
+                            <p>${sensoryText}</p>
                         </div>
                     </section>
                     ` : ''}
@@ -2243,12 +2365,12 @@ function loadArticle(id) {
                         
                         <div class="data-box">
                             <div class="data-box-label">${getT('primary_uses')}</div>
-                            <div class="data-box-value">${item[`primaryUses_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].primaryUses) || item.primaryUses}</div>
+                            <div class="data-box-value">${primaryUsesText}</div>
                         </div>
 
                         <div class="data-box" style="border-left: 3px solid var(--accent); background: rgba(0,240,255,0.05)">
                             <div class="data-box-label" style="color: var(--accent)">${getT('dosage_clinical')}</div>
-                            <div class="data-box-value">${item[`dosage_${currentLang}`] || (window.DRUG_I18N && window.DRUG_I18N[item.id] && window.DRUG_I18N[item.id][currentLang] && window.DRUG_I18N[item.id][currentLang].dosage) || item.dosage}</div>
+                            <div class="data-box-value">${dosageText}</div>
                         </div>
 
                         <div class="data-panel-header" style="background: rgba(181, 255, 77, 0.05); border-top: 1px solid var(--border); color: var(--accent2)">${getT('dosage_experimental').toUpperCase()}</div>
@@ -2303,7 +2425,7 @@ function loadArticle(id) {
     setTimeout(() => {
         if (typeof syncPageTranslation === 'function') syncPageTranslation();
     }, 300);
-}
+};
 
 // Search Listener is handled inside DOMContentLoaded block above - removed duplicate
 
@@ -2313,8 +2435,45 @@ function loadArticle(id) {
 
 let customStack = [];
 
+function getCompoundHalfLifeDays(c) {
+    if (!c) return 3;
+    const esters = (Array.isArray(c.esters) ? c.esters.join(' ') : c.esters || '').toLowerCase();
+    const id = (c.id || '').toLowerCase();
+    if (c.type === 'Oral' || c.folder?.includes('Oral') || id === 'oxandrolone' || id === 'stanozolol') return 0.4;
+    if (esters.includes('undecanoate') || id.includes('undecanoate') || id.includes('boldenone')) return 15;
+    if (esters.includes('decanoate') || id.includes('decanoate')) return 15;
+    if (esters.includes('enanthate') || id.includes('enanthate')) return 6.5;
+    if (esters.includes('cypionate') || id.includes('cypionate')) return 7.5;
+    if (esters.includes('phenylpropionate') || id.includes('npp')) return 3.2;
+    if (esters.includes('propionate') || id.includes('propionate')) return 2.0;
+    if (esters.includes('acetate') || id.includes('acetate')) return 1.2;
+    if (c.category === 'peptides') return 0.5;
+    return 1.5;
+}
+
+function getDefaultCompoundDose(c) {
+    if (!c) return 250;
+    if (c.type === 'AI' || c.id === 'arimidex' || c.id === 'letrozole') return 3.5;
+    if (c.id === 'aromasin') return 50;
+    if (c.category === 'peptides') return 5;
+    if (c.type === 'Oral' || c.folder?.includes('Oral')) return 210;
+    if (c.type === 'SARMs' || c.category === 'sarms') return 70;
+    if (c.id.includes('trenbolone')) return 200;
+    return 300;
+}
+
+function getDefaultCompoundFreq(c) {
+    if (!c) return 3.5;
+    const hl = getCompoundHalfLifeDays(c);
+    if (hl <= 0.7) return 1;      // ED
+    if (hl <= 2.5) return 2;      // EOD
+    if (hl <= 8) return 3.5;      // E3.5D
+    return 3.5;
+}
+
 // Load Cycle Coach View
 function loadCoachView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('mbn-cycle');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -2323,24 +2482,18 @@ function loadCoachView() {
     document.getElementById('current-category').innerText = "AI CYCLE ARCHITECT";
 
     const mount = document.getElementById('article-mount');
-    
-    if (!currentUser) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-lock"></i></div>
-                <h2 class="glitch-small" data-text="ACCESS RESTRICTED" style="color: var(--red)">ACCESS RESTRICTED</h2>
-                <p style="max-width: 400px; line-height: 1.6; margin-bottom: 25px;">The AI Cycle Architect requires a verified BIO-ID to initialize biological parameter calculations and protocol synthesis.</p>
-                <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn">ENROLL_BIO_ID_TO_CONTINUE</button>
-            </div>
-        `;
-        return;
-    }
-    
+    const guestStrip = !currentUser ? `
+        <div class="guest-notice-strip">
+            <span><i class="fas fa-user-secret"></i> GUEST_SANDBOX_MODE // Protocols save to local browser vault</span>
+            <button onclick="document.getElementById('bioIdBtn').click()" class="mini-auth-btn">SIGN IN BIO-ID</button>
+        </div>` : '';
+
     mount.innerHTML = `
         <div class="cycle-generator-view">
+            ${guestStrip}
             <div class="coach-tabs">
                 <button class="coach-tab active" id="tab-ai" onclick="switchCoachMode('ai')">AI_ARCHITECT</button>
-                <button class="coach-tab" id="tab-manual" onclick="switchCoachMode('manual')">MANUAL_LABORATORY</button>
+                <button class="coach-tab" id="tab-manual" onclick="switchCoachMode('manual')">MANUAL_LABORATORY (${customStack.length})</button>
             </div>
 
             <div id="ai-mode-container">
@@ -2382,17 +2535,22 @@ function loadCoachView() {
                         <button id="save-protocol-btn" class="cyber-btn" style="flex: 1; border-color: var(--accent); color: var(--accent); margin-top:5px; display: none;" onclick="saveProtocolToVault()">SAVE_TO_VAULT</button>
                     </div>
                 </div>
-                </div>
                 <div id="cycle-result" class="cycle-result"></div>
             </div>
 
             <div id="manual-mode-container" style="display: none;">
                 <h1><i class="fas fa-flask"></i> Custom Protocol Laboratory</h1>
-                <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 25px;">Design your own clinical stack. The Cortex AI will analyze your selections for physiological hazards and conflicts.</p>
+                <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 25px;">Build custom multi-compound cycles with real-time ester pharmacokinetics, peak/trough swing analysis, and hepatotoxicity checks.</p>
                 
                 <div class="manual-lab-grid">
                     <div class="lab-workspace">
-                        <div class="lab-header">ACTIVE_PROTOCOL_STACK</div>
+                        <div class="lab-header-row">
+                            <div class="lab-header">ACTIVE_PROTOCOL_STACK</div>
+                            <div class="lab-header-actions">
+                                <button class="cyber-btn tiny" onclick="window.saveCustomStackToVault()" style="margin:0; padding:4px 10px; font-size:10px; border-color:var(--accent); color:var(--accent);"><i class="fas fa-save"></i> SAVE_STACK</button>
+                                <button class="cyber-btn tiny muted-btn" onclick="window.clearCustomStack()" style="margin:0; padding:4px 10px; font-size:10px;"><i class="fas fa-trash"></i> CLEAR</button>
+                            </div>
+                        </div>
                         
                         <div class="lab-dashboard" id="lab-dashboard" style="display:none;">
                             <div class="lab-dash-metrics">
@@ -2413,13 +2571,15 @@ function loadCoachView() {
                         </div>
 
                         <div id="custom-stack-display" class="custom-stack-display">
-                            <!-- Populated dynamically -->
-                            <div class="empty-lab-msg">Laboratory tray is empty. Add substances from the databank below.</div>
+                            <div class="empty-lab-msg">Laboratory tray is empty. Add substances from the databank panel.</div>
                         </div>
                         <div id="stack-analysis" class="stack-analysis-panel" style="display:none;"></div>
                         <div class="pk-chart-container" id="pk-chart-container" style="display:none;">
-                            <div class="pk-chart-title"><i class="fas fa-chart-area"></i> PHARMACOKINETICS SIMULATOR</div>
-                            <div style="position: relative; height: 250px; width: 100%;">
+                            <div class="pk-header-row">
+                                <div class="pk-chart-title"><i class="fas fa-chart-area"></i> PHARMACOKINETICS SIMULATOR (6HR RESOLUTION)</div>
+                                <div class="pk-metrics-strip" id="pk-metrics-strip"></div>
+                            </div>
+                            <div style="position: relative; height: 260px; width: 100%;">
                                 <canvas id="pkChart"></canvas>
                             </div>
                         </div>
@@ -2430,9 +2590,7 @@ function loadCoachView() {
                         <div class="lab-search">
                             <input type="text" id="lab-search-input" placeholder="Search compounds..." oninput="filterLabPicker()">
                         </div>
-                        <div id="lab-picker-list" class="lab-picker-list">
-                            <!-- Populated by JS -->
-                        </div>
+                        <div id="lab-picker-list" class="lab-picker-list"></div>
                     </aside>
                 </div>
             </div>
@@ -2448,6 +2606,7 @@ window.switchCoachMode = function(mode) {
     const manualCont = document.getElementById('manual-mode-container');
     const tabAi = document.getElementById('tab-ai');
     const tabManual = document.getElementById('tab-manual');
+    if (!aiCont || !manualCont) return;
 
     if (mode === 'ai') {
         aiCont.style.display = 'block';
@@ -2461,7 +2620,7 @@ window.switchCoachMode = function(mode) {
         tabManual.classList.add('active');
         renderCustomStack();
     }
-}
+};
 
 window.renderLabPicker = function() {
     const picker = document.getElementById('lab-picker-list');
@@ -2470,97 +2629,129 @@ window.renderLabPicker = function() {
     picker.innerHTML = WIKI_DATA.map(compound => `
         <div class="lab-picker-item" onclick="addCompoundToStack('${compound.id}')">
             <div class="picker-item-info">
-                <span class="picker-name">${compound.name}</span>
-                <span class="picker-cat">${compound.type}</span>
+                <span class="picker-name">${escapeHtml(compound.name)}</span>
+                <span class="picker-cat">${escapeHtml(compound.type || 'Compound')}</span>
             </div>
             <div class="picker-add">+</div>
         </div>
     `).join('');
-}
+};
 
 window.filterLabPicker = function() {
-    const query = document.getElementById('lab-search-input').value.toLowerCase();
+    const query = (document.getElementById('lab-search-input')?.value || '').toLowerCase();
     const items = document.querySelectorAll('.lab-picker-item');
     items.forEach(item => {
         const text = item.querySelector('.picker-name').innerText.toLowerCase();
         item.style.display = text.includes(query) ? 'flex' : 'none';
     });
-}
+};
 
 window.addCompoundToStack = function(id) {
     const compound = WIKI_DATA.find(c => c.id === id);
     if (!compound) return;
-    
-    // Check if already added
-    if (customStack.find(s => s.id === id)) return;
+    if (customStack.find(s => s.id === id)) {
+        showNotify(`${compound.name} is already in your stack.`, 2000);
+        return;
+    }
 
     customStack.push({
         id: compound.id,
         name: compound.name,
         type: compound.type,
-        dosage: 500,
-        weeks: 12
+        dosage: getDefaultCompoundDose(compound),
+        weeks: 12,
+        freq: getDefaultCompoundFreq(compound)
     });
 
+    const tabManual = document.getElementById('tab-manual');
+    if (tabManual) tabManual.innerText = `MANUAL_LABORATORY (${customStack.length})`;
     renderCustomStack();
-}
+};
 
 window.removeCompoundFromStack = function(id) {
     customStack = customStack.filter(s => s.id !== id);
+    const tabManual = document.getElementById('tab-manual');
+    if (tabManual) tabManual.innerText = `MANUAL_LABORATORY (${customStack.length})`;
     renderCustomStack();
-}
+};
+
+window.clearCustomStack = function() {
+    customStack = [];
+    const tabManual = document.getElementById('tab-manual');
+    if (tabManual) tabManual.innerText = `MANUAL_LABORATORY (0)`;
+    renderCustomStack();
+};
 
 window.updateStackDosage = function(id, val) {
     const item = customStack.find(s => s.id === id);
-    if (item) item.dosage = val;
+    if (item) item.dosage = Math.max(0, parseFloat(val) || 0);
     validateCustomStack();
-}
+};
 
 window.updateStackWeeks = function(id, val) {
     const item = customStack.find(s => s.id === id);
-    if (item) item.weeks = val;
+    if (item) item.weeks = Math.max(1, Math.min(52, parseFloat(val) || 1));
     validateCustomStack();
-}
+};
+
+window.updateStackFreq = function(id, val) {
+    const item = customStack.find(s => s.id === id);
+    if (item) item.freq = parseFloat(val) || 3.5;
+    validateCustomStack();
+};
 
 window.renderCustomStack = function() {
     const display = document.getElementById('custom-stack-display');
     if (!display) return;
 
     if (customStack.length === 0) {
-        display.innerHTML = `<div class="empty-lab-msg">Laboratory tray is empty. Add substances from the databank below.</div>`;
-        document.getElementById('stack-analysis').style.display = 'none';
+        display.innerHTML = `<div class="empty-lab-msg">Laboratory tray is empty. Add substances from the databank panel.</div>`;
+        const dash = document.getElementById('lab-dashboard');
+        const analysis = document.getElementById('stack-analysis');
+        const pk = document.getElementById('pk-chart-container');
+        if (dash) dash.style.display = 'none';
+        if (analysis) analysis.style.display = 'none';
+        if (pk) pk.style.display = 'none';
+        if (pkChartInstance) { pkChartInstance.destroy(); pkChartInstance = null; }
         return;
     }
 
     display.innerHTML = customStack.map(item => `
         <div class="stack-card">
             <div class="stack-card-info">
-                <div class="stack-card-name">${item.name}</div>
-                <div class="stack-card-type">${item.type}</div>
+                <div class="stack-card-name">${escapeHtml(item.name)}</div>
+                <div class="stack-card-type">${escapeHtml(item.type || 'Compound')}</div>
             </div>
             <div class="stack-card-ctrls">
                 <div class="ctrl-group">
                     <label>MG/WK</label>
-                    <input type="number" value="${item.dosage}" onchange="updateStackDosage('${item.id}', this.value)">
+                    <input type="number" step="any" min="0" value="${item.dosage}" onchange="updateStackDosage('${item.id}', this.value)">
                 </div>
                 <div class="ctrl-group">
                     <label>WEEKS</label>
-                    <input type="number" value="${item.weeks}" onchange="updateStackWeeks('${item.id}', this.value)">
+                    <input type="number" min="1" max="52" value="${item.weeks}" onchange="updateStackWeeks('${item.id}', this.value)">
                 </div>
-                <button class="remove-stack-btn" onclick="removeCompoundFromStack('${item.id}')">×</button>
+                <div class="ctrl-group">
+                    <label>FREQ</label>
+                    <select onchange="updateStackFreq('${item.id}', this.value)">
+                        <option value="1" ${Number(item.freq)===1?'selected':''}>ED (1d)</option>
+                        <option value="2" ${Number(item.freq)===2?'selected':''}>EOD (2d)</option>
+                        <option value="3.5" ${Number(item.freq)===3.5?'selected':''}>E3.5D</option>
+                        <option value="7" ${Number(item.freq)===7?'selected':''}>WK (7d)</option>
+                    </select>
+                </div>
+                <button class="remove-stack-btn" onclick="removeCompoundFromStack('${item.id}')">&times;</button>
             </div>
         </div>
     `).join('');
 
     validateCustomStack();
-}
+};
 
 window.validateCustomStack = function() {
-    // Show dashboard
     const dash = document.getElementById('lab-dashboard');
     if (dash) dash.style.display = customStack.length > 0 ? 'block' : 'none';
 
-    // Update Analysis
     const analysis = document.getElementById('stack-analysis');
     if (!analysis) return;
 
@@ -2580,45 +2771,33 @@ window.validateCustomStack = function() {
     let estroScore = 0;
 
     const ids = customStack.map(s => s.id);
-    const compounds = customStack.map(s => WIKI_DATA.find(c => c.id === s.id));
+    const compounds = customStack.map(s => WIKI_DATA.find(c => c.id === s.id)).filter(Boolean);
 
     customStack.forEach(s => {
         const c = WIKI_DATA.find(x => x.id === s.id);
         const dose = parseFloat(s.dosage) || 0;
         totalMg += dose;
 
-        // Simplified logic for half life
-        const esters = (Array.isArray(c?.esters) ? c.esters.join(' ') : c?.esters || '').toLowerCase();
-        let days = 1; // default
-        if (esters.includes('undecanoate')) days = 30;
-        else if (esters.includes('decanoate')) days = 15;
-        else if (esters.includes('cypionate') || esters.includes('enanthate')) days = 7;
-        else if (esters.includes('propionate') || esters.includes('phenylpropionate')) days = 3;
-        else if (esters.includes('acetate')) days = 2;
+        const days = getCompoundHalfLifeDays(c);
         if (days > maxEsterDays) maxEsterDays = days;
 
-        // Suppressive?
-        if (c?.type === 'AAS' || c?.type === 'SARMs' || c?.category === 'anabolic') isSuppressive = true;
-
-        // Hepatic?
+        if (c?.type === 'AAS' || c?.type === 'SARMs' || c?.category === 'anabolic' || c?.category === 'sarms') isSuppressive = true;
         if (c?.type === 'Oral' || c?.folder?.includes('Oral')) hepaticScore += dose;
 
-        // Estrogenic?
-        if (s.id.includes('testosterone') || s.id === 'sustanon' || s.id === 'dianabol' || s.id === 'trestolone') {
+        if (s.id.includes('testosterone') || s.id === 'sustanon' || s.id === 'methandrostenolone' || s.id === 'trestolone') {
             estroScore += dose;
         }
         if (s.id === 'arimidex' || s.id === 'aromasin' || s.id === 'letrozole') {
-            estroScore -= (dose * 100); // AI reduces estro score
+            estroScore -= (dose * 100);
         }
     });
 
-    // Update Dashboard Metrics
     const elTotal = document.getElementById('dash-total-mg');
     const elHepatic = document.getElementById('dash-hepatic');
     const elEstro = document.getElementById('dash-estro');
     const elPct = document.getElementById('dash-pct-block');
 
-    if (elTotal) elTotal.innerText = `${totalMg}mg/wk`;
+    if (elTotal) elTotal.innerText = `${totalMg.toFixed(totalMg % 1 ? 1 : 0)}mg/wk`;
 
     if (elHepatic) {
         if (hepaticScore > 350) { elHepatic.innerText = 'CRITICAL'; elHepatic.style.color = 'var(--red)'; }
@@ -2631,29 +2810,27 @@ window.validateCustomStack = function() {
         if (estroScore > 800) { elEstro.innerText = 'HIGH'; elEstro.style.color = 'var(--red)'; }
         else if (estroScore > 400) { elEstro.innerText = 'MODERATE'; elEstro.style.color = '#ffaa00'; }
         else if (estroScore > 0) { elEstro.innerText = 'LOW'; elEstro.style.color = 'var(--accent)'; }
-        else { elEstro.innerText = 'CRASHED / NONE'; elEstro.style.color = '#39e58c'; }
+        else { elEstro.innerText = isSuppressive ? 'LOW / NONE' : 'NOMINAL'; elEstro.style.color = '#39e58c'; }
     }
 
-    // Generate Dynamic PCT
     if (elPct) {
         if (!isSuppressive) {
-            elPct.innerHTML = `<div class="pct-title"><i class="fas fa-shield-alt"></i> PCT RECOMMENDATION</div><div class="pct-desc">No suppressive compounds detected. PCT is not required.</div>`;
+            elPct.innerHTML = `<div class="pct-title"><i class="fas fa-shield-alt"></i> PCT RECOMMENDATION</div><div class="pct-desc">No HPTA-suppressive compounds detected. PCT is not required.</div>`;
         } else {
-            let clearanceWait = maxEsterDays * 4; // 4-5 half lives to clear
+            let clearanceWait = Math.max(3, Math.ceil(maxEsterDays * 4.5));
             let nolvaDose = totalMg > 1000 ? '40mg/day for 2 weeks, then 20mg/day for 2 weeks' : '20mg/day for 4 weeks';
             let clomidDose = totalMg > 1000 ? '50mg/day for 4 weeks' : '25mg/day for 4 weeks';
             
             elPct.innerHTML = `
                 <div class="pct-title"><i class="fas fa-prescription-bottle-alt"></i> DYNAMIC PCT PROTOCOL</div>
                 <div class="pct-desc">
-                    <div style="margin-bottom:6px;"><strong>Clearance Phase:</strong> Wait <span style="color:var(--accent); font-family:var(--font-d);">${clearanceWait} days</span> after last pin for esters to clear.</div>
+                    <div style="margin-bottom:6px;"><strong>Clearance Phase:</strong> Wait <span style="color:var(--accent); font-family:var(--font-d);">${clearanceWait} days</span> after last dose (~95% clearance at 4.5 half-lives).</div>
                     <div><strong>SERM Protocol:</strong> Nolvadex at ${nolvaDose} OR Enclomiphene at ${clomidDose}.</div>
                 </div>
             `;
         }
     }
 
-    // Warning Logic
     const orals = compounds.filter(c => c.folder?.includes('Oral') || c.type === 'Oral');
     if (orals.length > 1) {
         warnings.push({
@@ -2662,19 +2839,19 @@ window.validateCustomStack = function() {
         });
     }
 
-    const nors = compounds.filter(c => c.id === 'trenbolone_acetate' || c.id === 'trenbolone_enanthate' || c.id === 'nandrolone_decanoate' || c.id === 'nandrolone_npp');
+    const nors = compounds.filter(c => c.id.includes('trenbolone') || c.id.includes('nandrolone'));
     if (nors.length > 1) {
         warnings.push({
             type: 'elevated',
-            msg: `PROGESTIN_COLLISION: Multiple 19-nor derivatives detected. Prolactin elevation risk is exponential. Suggest pharmacological management (Cabergoline) or dosage reduction.`
+            msg: `PROGESTIN_COLLISION: Multiple 19-nor derivatives detected. Prolactin elevation risk compounds. Monitor P-5-P / prolactin markers closely.`
         });
     }
 
-    const dhts = compounds.filter(c => c.folder?.includes('DHT') || c.id === 'stanozolol' || c.id === 'oxandrolone' || c.id === 'drostanolone' || c.id === 'primobolan');
+    const dhts = compounds.filter(c => c.folder?.includes('DHT') || ['stanozolol', 'oxandrolone', 'drostanolone', 'primobolan'].includes(c.id));
     if (dhts.length >= 2) {
         warnings.push({
             type: 'neutral',
-            msg: `DHT_DOMINANCE: High localized DHT load. Expect increased lipid strain and accelerated hairline recession. Monitoring cardiovascular markers is recommended.`
+            msg: `DHT_DOMINANCE: High cumulative DHT derivative load. Monitor HDL/LDL cholesterol and androgenic stress.`
         });
     }
 
@@ -2682,7 +2859,7 @@ window.validateCustomStack = function() {
     if (!testFound && isSuppressive) {
         warnings.push({
             type: 'critical',
-            msg: `ENDOCRINE_VOID: No Testosterone base detected. HPTA suppression will result in zero estrogen and high physiological lethargy. A testosterone base is clinically recommended.`
+            msg: `ENDOCRINE_VOID: No Testosterone base detected. HPTA suppression without aromatizable substrate leads to crashed estradiol and severe lethargy.`
         });
     }
 
@@ -2695,7 +2872,7 @@ window.validateCustomStack = function() {
     }
 
     if (window.updatePKChart) window.updatePKChart();
-}
+};
 
 let pkChartInstance = null;
 
@@ -2710,59 +2887,93 @@ window.updatePKChart = function() {
     }
     container.style.display = 'block';
 
-    const daysTotal = 16 * 7; // 16 weeks max visible
+    // Simulate at 0.25-day (6-hour) steps over 16 weeks (sampled daily for clean plotting)
+    const maxWeeks = Math.max(16, ...customStack.map(s => (parseFloat(s.weeks) || 12) + 4));
+    const daysTotal = Math.min(24, maxWeeks) * 7;
+    const stepDays = 0.25;
     const datasets = [];
-    const themeColors = ['#00f0ff', '#ff3a5c', '#00ff41', '#f0a500', '#bb86fc', '#ffff00'];
+    const themeColors = ['#00f0ff', '#ff3a5c', '#b5ff4d', '#ffaa00', '#bf00ff', '#38bdf8'];
+    const totalActiveDaily = new Array(daysTotal + 1).fill(0);
 
     customStack.forEach((s, idx) => {
         const c = WIKI_DATA.find(x => x.id === s.id);
         const doseMg = parseFloat(s.dosage) || 0;
         const weeks = parseFloat(s.weeks) || 12;
         const stopDay = weeks * 7;
-
-        const esters = (Array.isArray(c?.esters) ? c.esters.join(' ') : c?.esters || '').toLowerCase();
-        let halfLife = 1; // default oral/suspension
-        let pinFreq = 1; // daily
-        
-        if (c?.type === 'Oral' || c?.folder?.includes('Oral')) { halfLife = 0.5; pinFreq = 1; }
-        else if (esters.includes('undecanoate')) { halfLife = 30; pinFreq = 7; } 
-        else if (esters.includes('decanoate')) { halfLife = 15; pinFreq = 3.5; } 
-        else if (esters.includes('cypionate') || esters.includes('enanthate')) { halfLife = 7; pinFreq = 3.5; } 
-        else if (esters.includes('phenylpropionate')) { halfLife = 4.5; pinFreq = 2; } 
-        else if (esters.includes('propionate')) { halfLife = 3; pinFreq = 2; }
-        else if (esters.includes('acetate')) { halfLife = 2; pinFreq = 1; }
+        const halfLife = getCompoundHalfLifeDays(c);
+        const pinFreq = parseFloat(s.freq) || getDefaultCompoundFreq(c);
 
         const dosePerPin = doseMg / (7 / pinFreq);
-        const k = Math.LN2 / halfLife; 
+        const k = Math.LN2 / halfLife;
         const dataPoints = [];
 
-        let currentBloodMg = 0;
+        let depot = 0;
+        let active = 0;
+        // Absorption rate constant (depot -> active) ~ 2.5x faster than half-life decay for realistic ester release rise
+        const ka = Math.LN2 / Math.max(0.25, halfLife * 0.25);
+        let nextPinDay = 0;
 
-        for (let day = 0; day <= daysTotal; day++) {
-            // Decay previous day's blood levels
-            currentBloodMg = currentBloodMg * Math.exp(-k * 1);
-
-            // Did we pin today?
-            if (day < stopDay && day % pinFreq < 1) {
-                currentBloodMg += dosePerPin;
+        for (let t = 0; t <= daysTotal + 0.001; t += stepDays) {
+            if (t < stopDay - 0.001 && t >= nextPinDay - 0.001) {
+                depot += dosePerPin;
+                nextPinDay += pinFreq;
             }
+            // Two-compartment approximation for smooth absorption rise & exponential clearance
+            const absorbed = depot * (1 - Math.exp(-ka * stepDays));
+            depot -= absorbed;
+            active = active * Math.exp(-k * stepDays) + absorbed;
 
-            dataPoints.push(currentBloodMg);
+            if (Math.abs(t - Math.round(t)) < 0.001) {
+                const dayIdx = Math.round(t);
+                if (dayIdx <= daysTotal) {
+                    const rounded = Math.round(active * 10) / 10;
+                    dataPoints.push(rounded);
+                    totalActiveDaily[dayIdx] += rounded;
+                }
+            }
         }
 
         datasets.push({
-            label: s.name,
+            label: `${s.name} (t½=${halfLife}d)`,
             data: dataPoints,
             borderColor: themeColors[idx % themeColors.length],
-            backgroundColor: themeColors[idx % themeColors.length] + '20',
+            backgroundColor: themeColors[idx % themeColors.length] + '1f',
             borderWidth: 2,
             pointRadius: 0,
             fill: true,
-            tension: 0.4
+            tension: 0.35
         });
     });
 
-    const labels = Array.from({length: daysTotal + 1}, (_, i) => i % 7 === 0 ? `Wk ${i/7}` : '');
+    if (customStack.length > 1) {
+        datasets.push({
+            label: 'Combined Stack Load',
+            data: totalActiveDaily.map(v => Math.round(v * 10) / 10),
+            borderColor: '#ffffff',
+            backgroundColor: 'transparent',
+            borderWidth: 1.5,
+            borderDash: [5, 4],
+            pointRadius: 0,
+            fill: false,
+            tension: 0.35
+        });
+    }
+
+    const peakMg = Math.max(...totalActiveDaily);
+    const steadyWindow = totalActiveDaily.slice(Math.min(28, daysTotal - 14), Math.max(35, Math.min(daysTotal, 70)));
+    const steadyMin = steadyWindow.length ? Math.min(...steadyWindow) : 0;
+    const steadyMax = steadyWindow.length ? Math.max(...steadyWindow) : peakMg;
+    const swingPct = steadyMax > 0 ? Math.round(((steadyMax - steadyMin) / steadyMax) * 100) : 0;
+
+    const strip = document.getElementById('pk-metrics-strip');
+    if (strip) {
+        strip.innerHTML = `
+            <span class="pk-stat">PEAK: <strong>${peakMg.toFixed(1)} mg</strong></span>
+            <span class="pk-stat">SWING: <strong>±${Math.round(swingPct / 2)}%</strong></span>
+        `;
+    }
+
+    const labels = Array.from({length: daysTotal + 1}, (_, i) => i % 7 === 0 ? `Wk ${i/7}` : `Day ${i}`);
 
     if (pkChartInstance) {
         pkChartInstance.destroy();
@@ -2770,48 +2981,59 @@ window.updatePKChart = function() {
 
     pkChartInstance = new Chart(ctxEl, {
         type: 'line',
-        data: {
-            labels: labels,
-            datasets: datasets
-        },
+        data: { labels, datasets },
         options: {
             responsive: true,
             maintainAspectRatio: false,
-            interaction: {
-                mode: 'index',
-                intersect: false,
-            },
+            interaction: { mode: 'index', intersect: false },
             plugins: {
-                legend: {
-                    labels: { color: '#a1abb8', font: { family: 'DM Sans', size: 10 } }
-                },
+                legend: { labels: { color: '#a1abb8', font: { family: 'JetBrains Mono', size: 10 } } },
                 tooltip: {
-                    backgroundColor: 'rgba(0,0,0,0.8)',
+                    backgroundColor: 'rgba(6,8,10,0.92)',
                     titleColor: '#00f0ff',
                     bodyColor: '#fff',
-                    borderColor: 'rgba(0, 240, 255, 0.3)',
+                    borderColor: 'rgba(0, 240, 255, 0.35)',
                     borderWidth: 1,
                     callbacks: {
-                        label: function(context) {
-                            return context.dataset.label + ': ' + context.parsed.y.toFixed(1) + ' mg';
-                        }
+                        label: (context) => `${context.dataset.label}: ${context.parsed.y.toFixed(1)} mg`
                     }
                 }
             },
             scales: {
                 x: {
-                    grid: { color: 'rgba(255,255,255,0.05)' },
-                    ticks: { color: '#a1abb8', maxTicksLimit: 17, autoSkip: true }
+                    grid: { color: 'rgba(255,255,255,0.04)' },
+                    ticks: {
+                        color: '#a1abb8',
+                        maxTicksLimit: 18,
+                        callback: function(val, index) { return index % 7 === 0 ? `Wk ${index / 7}` : null; }
+                    }
                 },
                 y: {
                     grid: { color: 'rgba(255,255,255,0.05)' },
                     ticks: { color: '#a1abb8' },
-                    title: { display: true, text: 'Active Blood Concentration (mg)', color: '#a1abb8', font: {size: 10} }
+                    title: { display: true, text: 'Active Depot Release (mg)', color: '#a1abb8', font: {size: 10} }
                 }
             }
         }
     });
-}
+};
+
+window.saveCustomStackToVault = async function() {
+    if (customStack.length === 0) {
+        showNotify("Add at least one compound to save stack.", 'warning');
+        return;
+    }
+    const totalMg = customStack.reduce((sum, s) => sum + (parseFloat(s.dosage) || 0), 0);
+    const listHtml = `<ul>${customStack.map(s => `<li><strong>${escapeHtml(s.name)}</strong> — ${s.dosage} mg/wk for ${s.weeks} weeks (Every ${s.freq}d)</li>`).join('')}</ul><p style="margin-top:8px;color:var(--accent)">Total Weekly Load: ${totalMg} mg/wk</p>`;
+    await saveVaultRecord({
+        id: 'stack_' + Date.now(),
+        title: `CUSTOM_STACK // ${customStack.map(s => s.name.split(' ')[0]).join(' + ')}`,
+        type: 'CUSTOM_STACK',
+        timestamp: new Date().toISOString(),
+        content: listHtml
+    });
+    showNotify("STACK_SAVED: Added to Research Vault.", 'success');
+};
 
 /* ═══════════════════════════════════════════════════════════════════════════
    COMPOUND COMPARISON MATRIX SYSTEM
@@ -2947,8 +3169,20 @@ function generateSynergyAnalysis(c1, c2, r1, r2) {
     `;
 }
 
+window.swapCompareCompounds = function() {
+    const selA = document.getElementById('compare-select-a');
+    const selB = document.getElementById('compare-select-b');
+    if (selA && selB) {
+        const tmp = selA.value;
+        selA.value = selB.value;
+        selB.value = tmp;
+        window.updateComparison();
+    }
+};
+
 window.loadCompareView = function() {
-    if (window.mbnSetActive) window.mbnSetActive('mbn-matrix');
+    window.cleanupHologram();
+    if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
     document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
@@ -2968,7 +3202,7 @@ window.loadCompareView = function() {
                     <label><i class="fas fa-flask" style="color:var(--accent);"></i> SUBSTANCE ALPHA</label>
                     <select id="compare-select-a" class="compare-dropdown" onchange="window.updateComparison()"></select>
                 </div>
-                <div class="comp-vs-badge">VS</div>
+                <button class="comp-vs-badge comp-swap-btn" onclick="window.swapCompareCompounds()" title="Swap Substances"><i class="fas fa-exchange-alt"></i></button>
                 <div class="comp-select-wrap">
                     <label><i class="fas fa-vial" style="color:#ff3a5c;"></i> SUBSTANCE BETA</label>
                     <select id="compare-select-b" class="compare-dropdown" onchange="window.updateComparison()"></select>
@@ -2996,8 +3230,14 @@ window.loadCompareView = function() {
         selectB.appendChild(optB);
     });
 
-    const defaultA = sortedCompounds.find(c => c.id.includes('testosterone_enanthate')) ? 'testosterone_enanthate' : sortedCompounds[0]?.id;
-    const defaultB = sortedCompounds.find(c => c.id.includes('nandrolone_decanoate')) ? 'nandrolone_decanoate' : sortedCompounds[1]?.id;
+    const presetA = window._comparePresetA;
+    window._comparePresetA = null;
+    const defaultA = (presetA && sortedCompounds.find(c => c.id === presetA))
+        ? presetA
+        : (sortedCompounds.find(c => c.id.includes('testosterone_enanthate')) ? 'testosterone_enanthate' : sortedCompounds[0]?.id);
+    const defaultB = defaultA !== 'nandrolone_decanoate' && sortedCompounds.find(c => c.id.includes('nandrolone_decanoate'))
+        ? 'nandrolone_decanoate'
+        : (sortedCompounds.find(c => c.id !== defaultA)?.id || sortedCompounds[1]?.id);
 
     if (selectA) selectA.value = defaultA;
     if (selectB) selectB.value = defaultB;
@@ -3257,37 +3497,116 @@ window.downloadProtocol = function() {
     URL.revokeObjectURL(url);
 }
 
+function getVaultStorageKey() {
+    const userKey = (currentUser && currentUser.username) ? currentUser.username : 'guest';
+    return 'eclipse_vault_' + userKey;
+}
+
+function getLocalVaultItems() {
+    const key = getVaultStorageKey();
+    let items = safeJsonParse(localStorage.getItem(key), []);
+    // Merge legacy 'eclipse_vault' once if present
+    const legacy = safeJsonParse(localStorage.getItem('eclipse_vault'), []);
+    if (legacy.length > 0 && key === 'eclipse_vault_guest') {
+        const mergedIds = new Set(items.map(i => i.id));
+        legacy.forEach(item => {
+            if (item && !mergedIds.has(item.id)) items.push(item);
+        });
+        localStorage.setItem(key, JSON.stringify(items));
+        localStorage.removeItem('eclipse_vault');
+    }
+    return items.map((item, idx) => ({
+        id: item.id || ('vault_' + idx + '_' + (item.date || Date.now())),
+        title: item.title || 'UNTITLED_ENTRY',
+        type: item.type || 'PROTOCOL',
+        timestamp: item.timestamp || item.date || new Date().toISOString(),
+        content: item.content || formatLegacyVaultContent(item)
+    }));
+}
+
+function formatLegacyVaultContent(item) {
+    if (!item) return '';
+    if (item.markers) {
+        const rows = Object.values(item.markers).map(m =>
+            `<span class="vault-chip">${escapeHtml(m.name)}: <strong>${escapeHtml(m.value)} ${escapeHtml(m.unit)}</strong></span>`
+        ).join(' ');
+        return `<div class="vault-chips-wrap">${rows}</div>`;
+    }
+    if (item.cals) {
+        return `<p><strong>${item.cals} kcal/day</strong> &bull; Protein: <strong>${item.p}g</strong> &bull; Carbs: <strong>${item.c}g</strong> &bull; Fat: <strong>${item.f}g</strong> (${escapeHtml(item.cadence || 'Standard')})</p>`;
+    }
+    return '';
+}
+
+async function saveVaultRecord(entry) {
+    const normalized = {
+        id: entry.id || ('entry_' + Date.now()),
+        title: entry.title || 'RESEARCH_ENTRY',
+        type: entry.type || 'PROTOCOL',
+        timestamp: entry.timestamp || new Date().toISOString(),
+        content: entry.content || ''
+    };
+
+    if (sb && currentUser) {
+        const { error } = await sb.from('vault').insert([{
+            user_id: currentUser.username,
+            data: normalized
+        }]);
+        if (error) {
+            showNotify("CLOUD_SAVE_FAILED: " + error.message, 'error');
+            return false;
+        }
+    } else {
+        const key = getVaultStorageKey();
+        const vault = getLocalVaultItems();
+        vault.push(normalized);
+        localStorage.setItem(key, JSON.stringify(vault));
+    }
+    return true;
+}
+
 window.saveProtocolToVault = async function() {
     const content = document.getElementById('cycle-result').innerHTML;
     const title = document.querySelector('#cycle-result h3')?.innerText || "Untitled Protocol";
-    
-    const newEntry = {
+    const ok = await saveVaultRecord({
         id: 'prot_' + Date.now(),
         title: title,
         content: content,
         timestamp: new Date().toISOString(),
         type: 'AI_ARCHITECT'
+    });
+    if (ok) showNotify("PROTOCOL_SYNCED: Saved to Research Vault.", 'success');
+};
+
+window._vaultFilter = 'ALL';
+
+window.setVaultFilter = function(filterType) {
+    window._vaultFilter = filterType;
+    document.querySelectorAll('.vault-filter-pill').forEach(btn => {
+        btn.classList.toggle('active', btn.dataset.filter === filterType);
+    });
+    renderVaultItems();
+};
+
+window.exportVaultJson = function() {
+    const data = {
+        exportedAt: new Date().toISOString(),
+        operator: currentUser ? currentUser.username : 'guest',
+        bookmarks: Array.from(bookmarkedCompounds),
+        records: getLocalVaultItems()
     };
-
-    if (sb) {
-        const { error } = await sb.from('vault').insert([{ 
-            user_id: currentUser.username, 
-            data: newEntry 
-        }]);
-        if (error) {
-            showNotify("CLOUD_SAVE_FAILED: " + error.message);
-            return;
-        }
-    } else {
-        const vault = JSON.parse(localStorage.getItem('eclipse_vault') || '[]');
-        vault.push(newEntry);
-        localStorage.setItem('eclipse_vault', JSON.stringify(vault));
-    }
-
-    showNotify("PROTOCOL_SYNCED: Saved to Research Vault.");
-}
+    const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `eclipse_vault_backup_${new Date().toISOString().slice(0,10)}.json`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showNotify("VAULT_BACKUP: Exported JSON archive.", 'success');
+};
 
 function loadVaultView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -3300,8 +3619,15 @@ function loadVaultView() {
     mount.innerHTML = `
         <div class="vault-view">
             <div class="vault-header">
-                <h2><i class="fas fa-archive"></i> RESEARCH_VAULT // QUICK VAULT & DOSSIER</h2>
-                <p>Personalized hub of starred databank substances, saved protocol stacks, and clinical assessments.</p>
+                <div class="vault-header-top">
+                    <div>
+                        <h2><i class="fas fa-archive"></i> RESEARCH_VAULT // QUICK VAULT & DOSSIER</h2>
+                        <p>Personalized hub of starred databank substances, saved protocol stacks, bloodwork panels, and nutrition dossiers.</p>
+                    </div>
+                    <button class="cyber-btn tiny" onclick="window.exportVaultJson()" style="margin:0; padding:8px 14px; font-size:10px; border-color:var(--accent); color:var(--accent);">
+                        <i class="fas fa-download"></i> EXPORT_BACKUP
+                    </button>
+                </div>
             </div>
 
             <!-- Pinned Substances Quick Vault -->
@@ -3312,12 +3638,19 @@ function loadVaultView() {
 
             <!-- Saved Cycles & Dossier -->
             <div class="vault-section" style="margin-top: 35px;">
-                <div class="vault-section-title"><i class="fas fa-history"></i> SAVED PROTOCOLS & DOSSIERS</div>
+                <div class="vault-section-title-row">
+                    <div class="vault-section-title" style="margin:0;"><i class="fas fa-history"></i> SAVED PROTOCOLS & CLINICAL DOSSIERS</div>
+                    <div class="vault-filters">
+                        <button class="vault-filter-pill ${window._vaultFilter==='ALL'?'active':''}" data-filter="ALL" onclick="window.setVaultFilter('ALL')">ALL</button>
+                        <button class="vault-filter-pill ${window._vaultFilter==='PROTOCOLS'?'active':''}" data-filter="PROTOCOLS" onclick="window.setVaultFilter('PROTOCOLS')">PROTOCOLS</button>
+                        <button class="vault-filter-pill ${window._vaultFilter==='BLOODWORK'?'active':''}" data-filter="BLOODWORK" onclick="window.setVaultFilter('BLOODWORK')">BLOODWORK</button>
+                        <button class="vault-filter-pill ${window._vaultFilter==='DIET'?'active':''}" data-filter="DIET" onclick="window.setVaultFilter('DIET')">NUTRITION</button>
+                    </div>
+                </div>
                 ${!currentUser ? `
-                    <div class="vault-auth-notice">
-                        <i class="fas fa-lock" style="color: var(--accent2); font-size: 20px;"></i>
-                        <div>Sign in with BIO-ID to synchronize your saved protocol stacks to the cloud.</div>
-                        <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn" style="margin-top:8px; font-size:11px; padding:6px 12px;">ENROLL_BIO_ID</button>
+                    <div class="guest-notice-strip" style="margin-top:12px;">
+                        <span><i class="fas fa-hdd"></i> LOCAL_BROWSER_STORAGE // Records saved in browser; enroll BIO-ID for named profile separation</span>
+                        <button onclick="document.getElementById('bioIdBtn').click()" class="mini-auth-btn">ENROLL BIO-ID</button>
                     </div>
                 ` : ''}
                 <div id="vault-list" class="vault-list" style="margin-top: 15px;">
@@ -3328,11 +3661,7 @@ function loadVaultView() {
     `;
 
     renderPinnedSubstances();
-    if (currentUser) renderVaultItems();
-    else {
-        const listEl = document.getElementById('vault-list');
-        if (listEl) listEl.innerHTML = `<div class="empty-vault-msg"><i class="fas fa-info-circle"></i> Local mode active. Star compounds above to keep them in your browser vault.</div>`;
-    }
+    renderVaultItems();
 }
 
 function renderPinnedSubstances() {
@@ -3355,14 +3684,14 @@ function renderPinnedSubstances() {
     grid.innerHTML = pinnedItems.map(item => `
         <div class="pinned-card glass-card">
             <div class="pinned-card-header">
-                <span class="pinned-badge">${item.type || 'Substance'}</span>
+                <span class="pinned-badge">${escapeHtml(item.type || 'Substance')}</span>
                 <button class="pinned-unpin-btn" onclick="toggleBookmark('${item.id}', event)" title="Remove Bookmark">
                     <i class="fas fa-star" style="color:#ffaa00;"></i>
                 </button>
             </div>
-            <h3 class="pinned-title">${item.name}</h3>
-            <div class="pinned-category">${(CATEGORIES[item.category]?.name || item.category || '').toUpperCase()}</div>
-            <p class="pinned-desc">${(item.overview || '').substring(0, 85)}...</p>
+            <h3 class="pinned-title">${escapeHtml(item.name)}</h3>
+            <div class="pinned-category">${escapeHtml((CATEGORIES[item.category]?.name || item.category || '').toUpperCase())}</div>
+            <p class="pinned-desc">${escapeHtml((item.overview || '').substring(0, 85))}...</p>
             <div class="pinned-actions">
                 <button class="pinned-act-btn" onclick="loadArticle('${item.id}')"><i class="fas fa-eye"></i> VIEW</button>
                 <button class="pinned-act-btn highlight" onclick="window.addToStackFromVault('${item.id}')"><i class="fas fa-plus"></i> STACK</button>
@@ -3372,52 +3701,49 @@ function renderPinnedSubstances() {
 }
 
 window.addToStackFromVault = function(id) {
-    const item = WIKI_DATA.find(x => x.id === id);
-    if (!item) return;
-    if (window.customStack && !customStack.some(s => s.id === id)) {
-        customStack.push({
-            id: item.id,
-            name: item.name,
-            dosage: item.folder?.includes('Oral') || item.type === 'Oral' ? 50 : 250,
-            weeks: 12
-        });
-    }
-    loadCoachView();
-    if (window.loadManualLab) window.loadManualLab();
-    if (window.renderCustomStack) window.renderCustomStack();
-    if (window.validateCustomStack) window.validateCustomStack();
+    window.addToStackAndOpen(id);
 };
 
 async function renderVaultItems() {
     const listEl = document.getElementById('vault-list');
+    if (!listEl) return;
     let items = [];
 
-    if (sb) {
-        const { data, error } = await sb.from('vault').select('*').eq('user_id', currentUser.username);
+    if (sb && currentUser) {
+        const { data } = await sb.from('vault').select('*').eq('user_id', currentUser.username);
         if (data) items = data.map(d => d.data);
     } else {
-        items = JSON.parse(localStorage.getItem('eclipse_vault') || '[]');
+        items = getLocalVaultItems();
+    }
+
+    const filter = window._vaultFilter || 'ALL';
+    if (filter === 'PROTOCOLS') {
+        items = items.filter(i => ['AI_ARCHITECT', 'CUSTOM_STACK', 'PROTOCOL', 'RECON_CALC'].includes(String(i.type).toUpperCase()));
+    } else if (filter === 'BLOODWORK') {
+        items = items.filter(i => String(i.type).toUpperCase() === 'BLOODWORK');
+    } else if (filter === 'DIET') {
+        items = items.filter(i => String(i.type).toUpperCase() === 'DIET');
     }
 
     if (items.length === 0) {
         listEl.innerHTML = `
             <div class="empty-vault-msg">
                 <i class="fas fa-folder-open"></i>
-                <p>Vault is empty. Generate and save protocols in the Cycle Architect to populate this sector.</p>
+                <p>No saved ${filter === 'ALL' ? '' : filter.toLowerCase() + ' '}entries yet. Save protocols in Cycle Architect, Bloodwork Lab, Diet Planner, or Recon Lab to populate your Vault.</p>
             </div>
         `;
         return;
     }
 
-    listEl.innerHTML = items.reverse().map(item => `
+    listEl.innerHTML = [...items].reverse().map(item => `
         <div class="vault-card">
             <div class="vault-card-header">
-                <div class="vault-card-title">${item.title}</div>
-                <div class="vault-card-meta">${item.type} // ${new Date(item.timestamp).toLocaleDateString()}</div>
+                <div class="vault-card-title">${escapeHtml(item.title)}</div>
+                <div class="vault-card-meta">${escapeHtml(String(item.type).toUpperCase())} // ${new Date(item.timestamp).toLocaleDateString()}</div>
             </div>
             <div class="vault-card-body">${item.content}</div>
             <div class="vault-card-actions">
-                <button class="cyber-btn tiny" onclick="deleteFromVault('${item.id}')">DELETE_ENTRY</button>
+                <button class="cyber-btn tiny" onclick="deleteFromVault('${escapeHtml(item.id)}')">DELETE_ENTRY</button>
             </div>
         </div>
     `).join('');
@@ -3425,22 +3751,21 @@ async function renderVaultItems() {
 
 window.deleteFromVault = async function(id) {
     showConfirm("PERMANENT_DELETE: Are you sure you want to purge this data log from the vault?", async () => {
-        if (sb) {
-            // Complex to delete by nested data ID in Supabase if using one row, 
-            // but for now we'll just assume a simpler table structure or filter local for MVP
+        if (sb && currentUser) {
             showNotify("CLOUD_DELETE: Not implemented for MVP. Please use local mode.");
         } else {
-            let vault = JSON.parse(localStorage.getItem('eclipse_vault') || '[]');
-            vault = vault.filter(v => v.id !== id);
-            localStorage.setItem('eclipse_vault', JSON.stringify(vault));
+            const key = getVaultStorageKey();
+            let vault = getLocalVaultItems().filter(v => v.id !== id);
+            localStorage.setItem(key, JSON.stringify(vault));
             renderVaultItems();
-            showNotify("ENTRY_PURGED: Data log removed.");
+            showNotify("ENTRY_PURGED: Data log removed.", 'success');
         }
     });
-}
+};
 
 // Synthesis Oracle View
 function loadSynthesisView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -3449,29 +3774,15 @@ function loadSynthesisView() {
     document.getElementById('current-category').innerText = "SYNTHESIS ORACLE";
 
     const mount = document.getElementById('article-mount');
-    
-    if (!currentUser) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-vial"></i></div>
-                <h2 class="glitch-small" data-text="DATABASE_LOCKED" style="color: var(--red)">DATABASE_LOCKED</h2>
-                <p style="max-width: 400px; line-height: 1.6; margin-bottom: 25px;">Synthesis protocols for peptide structures and chemical precursors are restricted to authorized research Bio-IDs.</p>
-                <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn">VERIFY_BIO_ID_FOR_SYNTHESIS</button>
-            </div>
-        `;
-        return;
-    }
-
-    // Get only drugs with synthesis data
     const synthesized = WIKI_DATA.filter(d => d.synthesis);
 
     mount.innerHTML = `
         <div class="synthesis-oracle-view">
             <h1><i class="fas fa-flask"></i> Manufacturing Intelligence</h1>
-            <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 25px; line-height: 1.6;">Access restricted dossiers regarding the chemical synthesis, microbial expression, and cultivation origins of substances in the Eclipse databank.</p>
+            <p style="color: var(--text-muted); font-size: 14px; margin-bottom: 25px; line-height: 1.6;">Access technical dossiers regarding the chemical synthesis, microbial expression, and cultivation origins across ${synthesized.length} indexed compounds.</p>
             
             <div class="search-oracle-wrap">
-                <input type="text" id="oracle-search" placeholder="Type a substance (e.g. Testosterone, HGH...)" autocomplete="off">
+                <input type="text" id="oracle-search" placeholder="Type a substance (e.g. Testosterone, HGH, BPC-157...)" autocomplete="off">
             </div>
 
             <div id="oracle-results" class="oracle-results-grid">
@@ -3483,7 +3794,7 @@ function loadSynthesisView() {
     if (window.innerWidth > 768) document.getElementById('oracle-search').focus();
     document.getElementById('oracle-search').addEventListener('input', (e) => {
         const term = e.target.value.toLowerCase();
-        const filtered = synthesized.filter(d => d.name.toLowerCase().includes(term));
+        const filtered = synthesized.filter(d => d.name.toLowerCase().includes(term) || (d.type || '').toLowerCase().includes(term));
         document.getElementById('oracle-results').innerHTML = renderOracleResults(filtered);
     });
 }
@@ -3664,6 +3975,7 @@ function classifyMarker(val, range) {
 }
 
 function loadBloodworkView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -3672,37 +3984,19 @@ function loadBloodworkView() {
     document.getElementById('current-category').innerText = "BLOODWORK_LAB";
 
     const mount = document.getElementById('article-mount');
-
-    if (!currentUser && !window.guestBwAccess) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-vials"></i></div>
-                <h2 class="glitch-small" data-text="CLINICAL_LOCKOUT" style="color: var(--red)">CLINICAL_LOCKOUT</h2>
-                <p style="max-width: 420px; line-height: 1.6; margin-bottom: 25px;">The Bloodwork Lab module processes sensitive clinical biomarker data. Authenticate with your BIO-ID or continue in instant guest analysis mode.</p>
-                <div style="display: flex; gap: 12px; justify-content: center; flex-wrap: wrap;">
-                    <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn"><i class="fas fa-fingerprint"></i> AUTHENTICATE_ID</button>
-                    <button onclick="window.guestBwAccess = true; loadBloodworkView();" class="cyber-btn muted-btn"><i class="fas fa-user-secret"></i> GUEST_DEMO_ACCESS</button>
-                </div>
-            </div>
-        `;
-        return;
-    }
-
     const panels = { liver: 'HEPATIC PANEL', hormonal: 'HORMONAL PANEL', hematological: 'HEMATOLOGICAL PANEL', renal: 'RENAL PANEL' };
     const panelIcons = { liver: 'fa-disease', hormonal: 'fa-dna', hematological: 'fa-tint', renal: 'fa-flask' };
     let currentPanel = '';
     let markersHtml = '';
+    const ranges = getBwRanges(bwSex);
 
     BW_MARKERS.forEach(m => {
         if (m.panel !== currentPanel) {
             currentPanel = m.panel;
             markersHtml += `<div class="bw-panel-header ${m.panel}"><i class="fas ${panelIcons[m.panel]}"></i>${panels[m.panel]}</div>`;
         }
-        const ranges = getBwRanges(bwSex);
         const r = ranges[m.id];
-        const refStr = r.direction === 'up'
-            ? `Optimal: ${r.optimal[0]}-${r.optimal[1]}`
-            : `Optimal: ${r.optimal[0]}-${r.optimal[1]}`;
+        const refStr = `Optimal: ${r.optimal[0]}-${r.optimal[1]}`;
         markersHtml += `
             <div class="bw-marker-card">
                 <label>${m.name}</label>
@@ -3710,7 +4004,7 @@ function loadBloodworkView() {
                     <input type="number" id="bw-${m.id}" placeholder="${m.placeholder}" step="any">
                     <span class="bw-unit">${m.unit}</span>
                 </div>
-                <div class="bw-ref-hint">${refStr} ${m.unit}</div>
+                <div class="bw-ref-hint" id="bw-ref-${m.id}">${refStr} ${m.unit}</div>
             </div>
         `;
     });
@@ -3757,14 +4051,14 @@ function loadBloodworkView() {
 
 window.loadBwPreset = function(type) {
     const cycleData = {
-        alt: 86, ast: 74, total_t: 2850, free_t: 72, estradiol: 68,
-        prolactin: 22, hematocrit: 53.5, hemoglobin: 17.8,
-        hdl: 26, ldl: 172, egfr: 78, creatinine: 1.45
+        alt: 86, ast: 74, tt: 2850, ft: 72, e2: 68,
+        prl: 22, hct: 53.5, hdl: 26, ldl: 172, trig: 185,
+        egfr: 78, crea: 1.45
     };
     const healthyData = {
-        alt: 21, ast: 23, total_t: 710, free_t: 19.5, estradiol: 26,
-        prolactin: 8.5, hematocrit: 44.5, hemoglobin: 15.2,
-        hdl: 58, ldl: 86, egfr: 108, creatinine: 0.92
+        alt: 21, ast: 23, tt: 710, ft: 19.5, e2: 26,
+        prl: 8.5, hct: 44.5, hdl: 58, ldl: 86, trig: 85,
+        egfr: 108, crea: 0.92
     };
     const data = type === 'cycle' ? cycleData : healthyData;
     BW_MARKERS.forEach(m => {
@@ -3791,11 +4085,20 @@ window.printBloodworkReport = function() {
 
 window.setBwSex = function(s) {
     bwSex = s;
-    // Just toggle buttons, don't rebuild the whole view
     const mBtn = document.getElementById('bw-sex-male');
     const fBtn = document.getElementById('bw-sex-female');
     if (mBtn) mBtn.className = s === 'male' ? 'active' : '';
     if (fBtn) fBtn.className = s === 'female' ? 'active' : '';
+    const ranges = getBwRanges(bwSex);
+    BW_MARKERS.forEach(m => {
+        const hintEl = document.getElementById('bw-ref-' + m.id);
+        const r = ranges[m.id];
+        if (hintEl && r) hintEl.innerText = `Optimal: ${r.optimal[0]}-${r.optimal[1]} ${m.unit}`;
+    });
+    const resultsDiv = document.getElementById('bw-results');
+    if (resultsDiv && resultsDiv.innerHTML.trim() !== '' && window.analyzeBloodwork) {
+        window.analyzeBloodwork();
+    }
 };
 
 window.analyzeBloodwork = function() {
@@ -4158,58 +4461,47 @@ function generateBloodworkReport(results) {
     return interventions;
 }
 
-window.saveBloodworkToVault = function() {
-    if (!currentUser) {
-        if (window.showNotify) showNotify("ACCESS_DENIED: Please validate Bio-ID to access Research Vault.");
-        document.getElementById('bioIdBtn').click();
-        return;
-    }
-
+window.saveBloodworkToVault = async function() {
     const snapshot = { markers: {} };
+    const ranges = getBwRanges(bwSex);
+    const chips = [];
     BW_MARKERS.forEach(m => {
         const input = document.getElementById('bw-' + m.id);
         if (input && input.value.trim()) {
-            snapshot.markers[m.id] = { value: parseFloat(input.value), unit: m.unit, name: m.name };
+            const val = parseFloat(input.value);
+            const cls = classifyMarker(val, ranges[m.id]);
+            snapshot.markers[m.id] = { value: val, unit: m.unit, name: m.name, tier: cls.tier, label: cls.label };
+            chips.push(`<span class="vault-chip tier-${cls.tier}">${escapeHtml(m.name)}: <strong>${val} ${escapeHtml(m.unit)}</strong> (${cls.label})</span>`);
         }
     });
 
     if (Object.keys(snapshot.markers).length === 0) {
-        if (window.showNotify) showNotify("No biomarker data to save.");
+        showNotify("No biomarker data to save.", 'warning');
         return;
     }
 
+    const userKey = (currentUser && currentUser.username) ? currentUser.username : 'guest';
+    const bwKey = 'eclipse_bloodwork_' + userKey;
+    const history = safeJsonParse(localStorage.getItem(bwKey), []);
+    const nowIso = new Date().toISOString();
     const entry = {
-        title: 'BLOODWORK_PANEL_' + new Date().toISOString().slice(0,10).replace(/-/g,''),
-        date: new Date().toISOString(),
-        type: 'bloodwork',
+        id: 'bw_' + Date.now(),
+        title: `BLOODWORK_PANEL (${bwSex.toUpperCase()}) // ${nowIso.slice(0,10)}`,
+        timestamp: nowIso,
+        type: 'BLOODWORK',
         sex: bwSex,
+        content: `<div class="vault-chips-wrap">${chips.join(' ')}</div>`,
         ...snapshot
     };
-
-    const userKey = (currentUser && currentUser.username) ? currentUser.username : 'guest';
-    const key = 'eclipse_bloodwork_' + userKey;
-    let history = [];
-    try { history = JSON.parse(localStorage.getItem(key)) || []; } catch(e) {}
     history.push(entry);
-    localStorage.setItem(key, JSON.stringify(history));
+    localStorage.setItem(bwKey, JSON.stringify(history));
 
-    // Also save to main vault
-    let vault = [];
-    try { vault = JSON.parse(localStorage.getItem('eclipse_vault_' + userKey)) || []; } catch(e) {}
-    vault.push(entry);
-    localStorage.setItem('eclipse_vault_' + userKey, JSON.stringify(vault));
-
-    if (window.showNotify) showNotify("BLOODWORK_SNAPSHOT saved to Research Vault.");
-    else {
-        const toast = document.createElement('div');
-        toast.className = 'cyber-toast';
-        toast.innerHTML = '<i class="fas fa-check-circle" style="color:#00ffaa"></i> BLOODWORK_SNAPSHOT SAVED TO VAULT';
-        document.body.appendChild(toast);
-        setTimeout(() => { toast.classList.add('hide'); setTimeout(() => toast.remove(), 500); }, 2500);
-    }
+    const ok = await saveVaultRecord(entry);
+    if (ok) showNotify("BLOODWORK_SNAPSHOT saved to Research Vault.", 'success');
 };
 
 function loadPathologyView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -4218,24 +4510,16 @@ function loadPathologyView() {
     document.getElementById('current-category').innerText = "PATHOLOGY SOLVER";
 
     const mount = document.getElementById('article-mount');
-    
-    if (!currentUser) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-heartbeat"></i></div>
-                <h2 class="glitch-small" data-text="MEDICAL_BLOCKADE" style="color: var(--red)">MEDICAL_BLOCKADE</h2>
-                <p style="max-width: 400px; line-height: 1.6; margin-bottom: 25px;">The Pathology Solver module contains sensitive clinical data. BIO-ID verification is mandatory for symptomatic cross-referencing.</p>
-                <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn">AUTHENTICATE_TO_SOLVE</button>
-            </div>
-        `;
-        return;
-    }
-    
+    const quickSymptoms = ['Muscle Growth', 'Fat Loss', 'Anxiety', 'Focus', 'Healing', 'Blood Pressure', 'Hair Loss', 'Libido'];
+
     mount.innerHTML = `
         <div class="pathology-view">
             <div class="ai-header">
                 <h2><span class="glitch" data-text="PATHOLOGY SOLVER">PATHOLOGY SOLVER</span></h2>
-                <p>Input a symptom, disorder, or physiological deficit to query the central pharmacology databank for identified solutions.</p>
+                <p>Input a symptom, disorder, or physiological target to query the central pharmacology databank for identified compounds.</p>
+                <div class="ai-prompt-chips">
+                    ${quickSymptoms.map(s => `<button class="ai-chip-btn" onclick="document.getElementById('pathologyInput').value='${s}'; solvePathology();">${s}</button>`).join('')}
+                </div>
             </div>
             
             <div class="search-container" style="max-width: 600px; margin: 20px auto; position: relative;">
@@ -4642,52 +4926,341 @@ function loadPCTView() {
         </div>
     `;
 
-    // Set default date to today
     const today = new Date().toISOString().split('T')[0];
     document.getElementById('pct-date').value = today;
 }
 
+let pctChartInstance = null;
+
 window.calculatePCT = function() {
     const compound = document.getElementById('pct-compound').value;
-    const dose = parseInt(document.getElementById('pct-dose').value);
+    const dose = parseFloat(document.getElementById('pct-dose').value);
     const dateStr = document.getElementById('pct-date').value;
     const resultDiv = document.getElementById('pct-result');
 
     if (!dose || !dateStr) {
-        showNotify("Please enter dose and date.");
+        showNotify("Please enter dose and date.", 'warning');
         return;
     }
 
-    const hl = HALF_LIVES[compound];
+    const hl = HALF_LIVES[compound] || 7;
     const lastDate = new Date(dateStr);
-    
-    // Recovery usually starts at 4.5 half-lives (95%+ clearance)
     const daysToClearance = Math.ceil(hl * 4.5);
     const clearanceDate = new Date(lastDate);
     clearanceDate.setDate(lastDate.getDate() + daysToClearance);
 
-    // Mid-way point for levels dropping significantly
-    const lowLevelDate = new Date(lastDate);
-    lowLevelDate.setDate(lastDate.getDate() + Math.ceil(hl * 2));
+    const threshold50 = new Date(lastDate);
+    threshold50.setDate(lastDate.getDate() + Math.ceil(hl));
+
+    const totalPlotDays = Math.min(120, Math.max(21, daysToClearance + 14));
+    const labels = [];
+    const residualData = [];
+    const targetData = [];
+    const fivePct = dose * 0.05;
+
+    for (let d = 0; d <= totalPlotDays; d++) {
+        labels.push(`Day ${d}`);
+        const rem = dose * Math.pow(0.5, d / hl);
+        residualData.push(Math.round(rem * 10) / 10);
+        targetData.push(Math.round(fivePct * 10) / 10);
+    }
 
     resultDiv.style.display = 'block';
     resultDiv.innerHTML = `
-        <h3 style="color: #ff3a5c; border-bottom: 1px solid #ff3a5c; padding-bottom: 10px; margin-bottom: 15px;">CLEARANCE DIAGNOSTIC</h3>
-        <p style="font-size: 16px; margin-bottom: 10px;">Metabolic Half-Life: <span style="color: #fff;">${hl} days</span></p>
-        <p style="font-size: 16px; margin-bottom: 10px;">Last Dose Saturation: <span style="color: #fff;">${dose}mg</span></p>
-        <hr style="border: 0; border-top: 1px solid rgba(255,58,92,0.2); margin: 15px 0;">
+        <h3 style="color: #ff3a5c; border-bottom: 1px solid rgba(255,58,92,0.35); padding-bottom: 10px; margin-bottom: 15px;">CLEARANCE DIAGNOSTIC</h3>
+        <div class="pct-stats-row">
+            <div class="pct-stat-box"><span>HALF-LIFE</span><strong>${hl} days</strong></div>
+            <div class="pct-stat-box"><span>SATURATION DOSE</span><strong>${dose} mg</strong></div>
+            <div class="pct-stat-box"><span>50% DROP</span><strong>${threshold50.toDateString().slice(4)}</strong></div>
+            <div class="pct-stat-box"><span>SERM WINDOW (4.5×t½)</span><strong>+${daysToClearance} days</strong></div>
+        </div>
         
-        <div style="background: rgba(255,255,255,0.05); padding: 15px; border-radius: 4px; border-left: 4px solid #ff3a5c;">
-            <p style="color: #ff3a5c; font-weight: bold; font-size: 14px; margin-bottom: 5px;">ESTIMATED PCT START DATE:</p>
-            <p style="font-size: 24px; color: #fff; font-family: var(--font-m);">${clearanceDate.toDateString().toUpperCase()}</p>
-            <p style="font-size: 12px; color: var(--muted); margin-top: 5px;">* This date represents ~95% systemic clearance (4.5 half-lives). Initializing SERMs earlier may result in failed pituitary restart.</p>
+        <div style="background: rgba(255,255,255,0.04); padding: 15px; border-radius: 6px; border-left: 4px solid #ff3a5c; margin: 16px 0;">
+            <p style="color: #ff3a5c; font-weight: bold; font-size: 12px; letter-spacing: 1px; margin-bottom: 4px;">ESTIMATED PCT START DATE:</p>
+            <p style="font-size: 22px; color: #fff; font-family: var(--font-m); margin: 0;">${clearanceDate.toDateString().toUpperCase()}</p>
+            <p style="font-size: 11px; color: var(--muted); margin-top: 6px;">* Represents ~95% ester clearance (&le; ${fivePct.toFixed(1)} mg residual). Initializing SERMs before exogenous clearance blunts LH/FSH recovery.</p>
         </div>
 
-        <div style="margin-top: 20px; font-size: 13px; line-height: 1.6; color: #a1abb8;">
-            <p><strong>Clinical Note:</strong> For long esters like Nandrolone Decanoate, the clearance window is exceptionally wide (60+ days) due to their storage in adipose tissue. Bloodwork is recommended to confirm hormone levels have dropped below 300ng/dL before starting Nolvadex/Clomid.</p>
+        <div style="position: relative; height: 220px; width: 100%; margin: 16px 0; background: rgba(0,0,0,0.3); padding: 12px; border-radius: 6px; border: 1px solid var(--border);">
+            <canvas id="pctDecayChart"></canvas>
+        </div>
+
+        <div style="margin-top: 15px; font-size: 13px; line-height: 1.6; color: #a1abb8;">
+            <p><strong>Clinical Note:</strong> Long esters (Decanoate, Undecylenate) exhibit prolonged adipose release kinetics. Verify suppressed serum testosterone &lt; 250 ng/dL via Bloodwork Lab before commencing Tamoxifen/Enclomiphene.</p>
         </div>
     `;
-}
+
+    const canvas = document.getElementById('pctDecayChart');
+    if (canvas && typeof Chart !== 'undefined') {
+        if (pctChartInstance) pctChartInstance.destroy();
+        pctChartInstance = new Chart(canvas, {
+            type: 'line',
+            data: {
+                labels,
+                datasets: [
+                    {
+                        label: 'Remaining Ester Load (mg)',
+                        data: residualData,
+                        borderColor: '#ff3a5c',
+                        backgroundColor: 'rgba(255, 58, 92, 0.16)',
+                        borderWidth: 2,
+                        pointRadius: 0,
+                        fill: true,
+                        tension: 0.35
+                    },
+                    {
+                        label: 'PCT Threshold (5% Residual)',
+                        data: targetData,
+                        borderColor: '#00ffaa',
+                        borderWidth: 1.5,
+                        borderDash: [5, 4],
+                        pointRadius: 0,
+                        fill: false
+                    }
+                ]
+            },
+            options: {
+                responsive: true,
+                maintainAspectRatio: false,
+                interaction: { mode: 'index', intersect: false },
+                plugins: {
+                    legend: { labels: { color: '#a1abb8', font: { family: 'JetBrains Mono', size: 10 } } },
+                    tooltip: {
+                        backgroundColor: 'rgba(6,8,10,0.92)',
+                        titleColor: '#ff3a5c',
+                        bodyColor: '#fff'
+                    }
+                },
+                scales: {
+                    x: { grid: { color: 'rgba(255,255,255,0.04)' }, ticks: { color: '#888', maxTicksLimit: 10 } },
+                    y: { grid: { color: 'rgba(255,255,255,0.05)' }, ticks: { color: '#888' } }
+                }
+            }
+        });
+    }
+};
+
+// ==========================================
+// RECONSTITUTION & SYRINGE VISUALIZER LAB
+// ==========================================
+const RECON_PRESETS = [
+    { id: 'bpc157',      label: 'BPC-157 (5mg)',      vialAmount: 5,    vialUnit: 'mg', waterMl: 2.0, doseVal: 250, doseUnit: 'mcg', syringeMl: 1.0 },
+    { id: 'tb500',       label: 'TB-500 (5mg)',       vialAmount: 5,    vialUnit: 'mg', waterMl: 2.0, doseVal: 2500,doseUnit: 'mcg', syringeMl: 1.0 },
+    { id: 'semaglutide', label: 'Semaglutide (5mg)',  vialAmount: 5,    vialUnit: 'mg', waterMl: 2.0, doseVal: 250, doseUnit: 'mcg', syringeMl: 0.5 },
+    { id: 'somatropin',  label: 'HGH (10 IU)',        vialAmount: 10,   vialUnit: 'IU', waterMl: 1.0, doseVal: 2,   doseUnit: 'IU',  syringeMl: 1.0 },
+    { id: 'hcg',         label: 'HCG (5000 IU)',      vialAmount: 5000, vialUnit: 'IU', waterMl: 5.0, doseVal: 250, doseUnit: 'IU',  syringeMl: 1.0 },
+    { id: 'testosterone_enanthate', label: 'Test E (250mg/mL)', vialAmount: 2500, vialUnit: 'mg', waterMl: 10.0, doseVal: 125, doseUnit: 'mg', syringeMl: 1.0 }
+];
+
+window.loadReconView = function(presetId) {
+    window.cleanupHologram();
+    if (window.mbnSetActive) window.mbnSetActive('');
+    if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
+
+    document.querySelectorAll('.nav-item').forEach(el => el.classList.remove('active'));
+    if (document.getElementById('recon-nav-btn')) document.getElementById('recon-nav-btn').classList.add('active');
+    document.getElementById('current-category').innerText = "RECON_&_SYRINGE_LAB";
+
+    const preset = RECON_PRESETS.find(p => p.id === presetId) || RECON_PRESETS[0];
+    const mount = document.getElementById('article-mount');
+
+    mount.innerHTML = `
+        <div class="recon-view">
+            <div class="ai-header">
+                <h2><span class="glitch" data-text="RECON & SYRINGE LAB">RECON &amp; SYRINGE LAB</span></h2>
+                <p>Precision peptide reconstitution, bacteriostatic dilution math, and live U-100 insulin syringe draw gauge.</p>
+                <div class="ai-prompt-chips">
+                    ${RECON_PRESETS.map(p => `<button class="recon-preset-btn ai-chip-btn ${p.id===preset.id?'active':''}" onclick="window.applyReconPreset('${p.id}')">${p.label}</button>`).join('')}
+                </div>
+            </div>
+
+            <div class="recon-grid">
+                <div class="recon-controls glass-card">
+                    <div class="recon-panel-title"><i class="fas fa-sliders-h"></i> DILUTION_PARAMETERS</div>
+                    <div class="generator-form" style="margin-top: 12px;">
+                        <div class="form-group">
+                            <label>Vial Strength</label>
+                            <div class="recon-input-combo">
+                                <input type="number" id="recon-vial-amt" step="any" min="0.1" value="${preset.vialAmount}" oninput="window.updateReconCalc()">
+                                <select id="recon-vial-unit" onchange="window.syncReconUnits()">
+                                    <option value="mg" ${preset.vialUnit==='mg'?'selected':''}>mg</option>
+                                    <option value="IU" ${preset.vialUnit==='IU'?'selected':''}>IU</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>BAC Water Added (mL)</label>
+                            <input type="number" id="recon-water-ml" step="0.1" min="0.1" value="${preset.waterMl}" oninput="window.updateReconCalc()">
+                        </div>
+                        <div class="form-group">
+                            <label>Target Dose per Pin</label>
+                            <div class="recon-input-combo">
+                                <input type="number" id="recon-dose-val" step="any" min="0.1" value="${preset.doseVal}" oninput="window.updateReconCalc()">
+                                <select id="recon-dose-unit" onchange="window.updateReconCalc()">
+                                    <option value="mcg" ${preset.doseUnit==='mcg'?'selected':''}>mcg</option>
+                                    <option value="mg" ${preset.doseUnit==='mg'?'selected':''}>mg</option>
+                                    <option value="IU" ${preset.doseUnit==='IU'?'selected':''}>IU</option>
+                                </select>
+                            </div>
+                        </div>
+                        <div class="form-group">
+                            <label>Syringe Size</label>
+                            <select id="recon-syringe-ml" onchange="window.updateReconCalc()">
+                                <option value="0.3" ${preset.syringeMl===0.3?'selected':''}>0.3 mL (30 Units U-100)</option>
+                                <option value="0.5" ${preset.syringeMl===0.5?'selected':''}>0.5 mL (50 Units U-100)</option>
+                                <option value="1.0" ${preset.syringeMl===1.0?'selected':''}>1.0 mL (100 Units U-100)</option>
+                                <option value="3.0" ${preset.syringeMl===3.0?'selected':''}>3.0 mL (IM Standard)</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <div class="recon-metrics-grid" id="recon-metrics-grid"></div>
+
+                    <div style="margin-top: 16px; display: flex; gap: 10px;">
+                        <button class="cyber-btn" onclick="window.saveReconToVault()" style="margin:0; flex:1; border-color: var(--accent); color: var(--accent); font-size: 11px;">
+                            <i class="fas fa-save"></i> SAVE_CALC_TO_VAULT
+                        </button>
+                    </div>
+                </div>
+
+                <div class="recon-visualizer glass-card">
+                    <div class="recon-panel-title"><i class="fas fa-syringe"></i> LIVE_BARREL_DRAW_GAUGE</div>
+                    <div id="recon-syringe-svg-wrap" class="recon-syringe-svg-wrap"></div>
+                    <div id="recon-draw-callout" class="recon-draw-callout"></div>
+                </div>
+            </div>
+        </div>
+    `;
+
+    window.updateReconCalc();
+};
+
+window.applyReconPreset = function(presetId) {
+    const p = RECON_PRESETS.find(x => x.id === presetId);
+    if (!p) return;
+    document.getElementById('recon-vial-amt').value = p.vialAmount;
+    document.getElementById('recon-vial-unit').value = p.vialUnit;
+    document.getElementById('recon-water-ml').value = p.waterMl;
+    document.getElementById('recon-dose-val').value = p.doseVal;
+    document.getElementById('recon-dose-unit').value = p.doseUnit;
+    document.getElementById('recon-syringe-ml').value = String(p.syringeMl);
+    document.querySelectorAll('.recon-preset-btn').forEach(btn => {
+        btn.classList.toggle('active', btn.innerText === p.label);
+    });
+    window.updateReconCalc();
+};
+
+window.syncReconUnits = function() {
+    const vUnit = document.getElementById('recon-vial-unit')?.value;
+    const dUnitEl = document.getElementById('recon-dose-unit');
+    if (!dUnitEl) return;
+    if (vUnit === 'IU') dUnitEl.value = 'IU';
+    else if (dUnitEl.value === 'IU') dUnitEl.value = 'mcg';
+    window.updateReconCalc();
+};
+
+window.updateReconCalc = function() {
+    const vialAmt = Math.max(0.001, parseFloat(document.getElementById('recon-vial-amt')?.value) || 0);
+    const vialUnit = document.getElementById('recon-vial-unit')?.value || 'mg';
+    const waterMl = Math.max(0.01, parseFloat(document.getElementById('recon-water-ml')?.value) || 1);
+    const doseVal = Math.max(0.001, parseFloat(document.getElementById('recon-dose-val')?.value) || 0);
+    const doseUnit = document.getElementById('recon-dose-unit')?.value || 'mcg';
+    const syringeMl = parseFloat(document.getElementById('recon-syringe-ml')?.value) || 1.0;
+
+    // Normalize both to micro-base (mcg or IU)
+    let totalBase = vialUnit === 'mg' ? vialAmt * 1000 : vialAmt;
+    let targetBase = doseUnit === 'mg' ? doseVal * 1000 : doseVal;
+
+    // Guard mismatch between IU vial and mcg/mg dose
+    const unitMismatch = (vialUnit === 'IU' && doseUnit !== 'IU') || (vialUnit === 'mg' && doseUnit === 'IU');
+
+    const concPerMl = totalBase / waterMl;
+    const drawMl = concPerMl > 0 ? targetBase / concPerMl : 0;
+    const u100Units = drawMl * 100;
+    const dosesPerVial = targetBase > 0 ? Math.floor(totalBase / targetBase) : 0;
+    const fillPct = Math.min(100, Math.max(0, (drawMl / syringeMl) * 100));
+    const exceedsSyringe = drawMl > syringeMl;
+
+    const metricsEl = document.getElementById('recon-metrics-grid');
+    if (metricsEl) {
+        const concLabel = vialUnit === 'IU'
+            ? `${(concPerMl / 100).toFixed(2)} IU / unit`
+            : `${(concPerMl / 100).toFixed(1)} mcg / unit`;
+        metricsEl.innerHTML = `
+            <div class="recon-metric"><span class="rm-lbl">DRAW VOLUME</span><strong class="rm-val" style="color:${exceedsSyringe ? 'var(--red)' : 'var(--accent)'}">${drawMl.toFixed(3)} mL</strong></div>
+            <div class="recon-metric"><span class="rm-lbl">U-100 TICK MARK</span><strong class="rm-val" style="color:${exceedsSyringe ? 'var(--red)' : '#b5ff4d'}">${syringeMl === 3.0 ? drawMl.toFixed(2) + ' mL' : u100Units.toFixed(1) + ' Units'}</strong></div>
+            <div class="recon-metric"><span class="rm-lbl">CONCENTRATION</span><strong class="rm-val">${concLabel}</strong></div>
+            <div class="recon-metric"><span class="rm-lbl">DOSES / VIAL</span><strong class="rm-val" style="color:#00ffaa">${dosesPerVial} pins</strong></div>
+        `;
+    }
+
+    const svgWrap = document.getElementById('recon-syringe-svg-wrap');
+    const callout = document.getElementById('recon-draw-callout');
+    const maxUnits = Math.round(syringeMl * 100);
+    const barMaxW = 300;
+    const fluidW = Math.round((fillPct / 100) * barMaxW);
+
+    if (svgWrap) {
+        const ticks = [];
+        const tickCount = 10;
+        for (let i = 0; i <= tickCount; i++) {
+            const x = 90 + (i / tickCount) * barMaxW;
+            const valLabel = syringeMl === 3.0
+                ? ((i / tickCount) * 3).toFixed(1) + 'mL'
+                : Math.round((i / tickCount) * maxUnits);
+            ticks.push(`
+                <line x1="${x}" y1="42" x2="${x}" y2="${i%2===0 ? 60 : 52}" stroke="rgba(255,255,255,0.45)" stroke-width="1.2"/>
+                ${i % 2 === 0 ? `<text x="${x}" y="34" fill="#9fb0c2" font-size="10" font-family="JetBrains Mono, monospace" text-anchor="middle">${valLabel}</text>` : ''}
+            `);
+        }
+        const fluidColor = exceedsSyringe ? '#ff3a5c' : '#00f0ff';
+
+        svgWrap.innerHTML = `
+            <svg viewBox="0 0 500 120" class="recon-syringe-svg" role="img" aria-label="Syringe Draw Gauge">
+                <!-- Needle Hub & Tip -->
+                <rect x="20" y="68" width="45" height="3" rx="1" fill="#88a0b8"/>
+                <polygon points="65,61 88,64 88,75 65,78" fill="#4f6478"/>
+                <!-- Glass Barrel -->
+                <rect x="88" y="42" width="${barMaxW + 4}" height="55" rx="4" fill="rgba(10,18,26,0.9)" stroke="rgba(0,240,255,0.4)" stroke-width="1.5"/>
+                <!-- Fluid Fill -->
+                <rect x="90" y="44" width="${fluidW}" height="51" rx="2" fill="${fluidColor}" fill-opacity="0.35"/>
+                <rect x="${90 + Math.max(0, fluidW - 3)}" y="43" width="3" height="53" fill="${fluidColor}"/>
+                <!-- Plunger Rod & Thumb -->
+                <rect x="${90 + fluidW}" y="64" width="${Math.max(16, 370 - fluidW)}" height="11" rx="2" fill="rgba(255,255,255,0.18)" stroke="rgba(255,255,255,0.3)"/>
+                <rect x="${Math.min(472, 90 + fluidW + Math.max(16, 370 - fluidW))}" y="48" width="8" height="43" rx="2" fill="var(--accent)"/>
+                <!-- Flange -->
+                <rect x="392" y="34" width="6" height="71" rx="2" fill="rgba(255,255,255,0.35)"/>
+                <!-- Graduation Marks -->
+                ${ticks.join('')}
+            </svg>
+        `;
+    }
+
+    if (callout) {
+        if (unitMismatch) {
+            callout.innerHTML = `<span style="color:var(--red);"><i class="fas fa-exclamation-triangle"></i> UNIT MISMATCH: Match vial unit (${vialUnit}) with compatible dose unit.</span>`;
+        } else if (exceedsSyringe) {
+            callout.innerHTML = `<span style="color:var(--red);"><i class="fas fa-exclamation-triangle"></i> OVERFLOW: Target draw (${drawMl.toFixed(2)} mL) exceeds a ${syringeMl} mL syringe. Select a larger barrel or reduce BAC water.</span>`;
+        } else {
+            callout.innerHTML = `Draw to <strong>${syringeMl === 3.0 ? drawMl.toFixed(2) + ' mL' : 'the ' + u100Units.toFixed(1) + ' unit mark'}</strong> (${drawMl.toFixed(3)} mL) using a <strong>${syringeMl} mL</strong> syringe.`;
+        }
+    }
+
+    window._lastReconSummary = { vialAmt, vialUnit, waterMl, doseVal, doseUnit, syringeMl, drawMl, u100Units, dosesPerVial };
+};
+
+window.saveReconToVault = async function() {
+    const r = window._lastReconSummary;
+    if (!r) return;
+    const ok = await saveVaultRecord({
+        id: 'recon_' + Date.now(),
+        title: `RECON_CALC // ${r.vialAmt}${r.vialUnit} in ${r.waterMl}mL`,
+        type: 'RECON_CALC',
+        timestamp: new Date().toISOString(),
+        content: `<p>Target: <strong>${r.doseVal} ${r.doseUnit}</strong> &bull; Draw: <strong>${r.drawMl.toFixed(3)} mL (${r.u100Units.toFixed(1)} U-100 units)</strong> &bull; Total Doses: <strong>${r.dosesPerVial}</strong></p>`
+    });
+    if (ok) showNotify("RECON_SAVED: Dilution calculation stored in Vault.", 'success');
+};
 
 // --- Pharmacological Diet & Macro Optimizer Engine ---
 let nutritionStep = 0; // Starts at 0 for Biometrics
@@ -5240,50 +5813,28 @@ function getMealDesc(time, proteinTarget) {
     return `${meatFactor}g Chicken Breast, 150g Sweet Potato, large Asparagus portion, 10g Olive Oil.`;
 }
 
-window.saveDietToVault = function(cals, p, c, f) {
-    if (!currentUser) {
-        if (window.showNotify) showNotify("ACCESS_DENIED: Please validate Bio-ID to access Research Vault.");
-        document.getElementById('bioIdBtn').click();
-        return;
-    }
-
+window.saveDietToVault = async function(cals, p, c, f) {
     const title = `${nutritionData.goal.toUpperCase()}_OPTIMIZER_${nutritionData.diet.toUpperCase()}`;
     const dietData = {
+        id: 'diet_' + Date.now(),
         title: title,
-        date: new Date().toISOString(),
-        type: 'diet',
+        timestamp: new Date().toISOString(),
+        type: 'DIET',
         cals, p, c, f,
         goal: nutritionData.goal,
         anabolicTier: nutritionData.anabolicTier || 'auto',
-        cadence: nutritionData.cadence === 'if' ? '16:8 Fasting' : 'Standard'
+        cadence: nutritionData.cadence === 'if' ? '16:8 Fasting' : 'Standard',
+        content: `<p><strong>${cals} kcal/day</strong> &bull; Protein: <strong>${p}g</strong> &bull; Carbs: <strong>${c}g</strong> &bull; Fat: <strong>${f}g</strong> &bull; ${escapeHtml(nutritionData.cadence === 'if' ? '16:8 Fasting' : 'Standard')}</p>`
     };
 
-    const userKey = (currentUser && currentUser.username) ? currentUser.username : 'guest';
-    let vault = [];
-    try { vault = JSON.parse(localStorage.getItem('eclipse_vault_' + userKey)) || []; } catch(e) {}
-    vault.push(dietData);
-    localStorage.setItem('eclipse_vault_' + userKey, JSON.stringify(vault));
-    
-    if (window.showNotify) showNotify("DIET_PROTOCOL_SAVED: Saved to Research Vault.");
-    else {
-        const toast = document.createElement('div');
-        toast.className = 'cyber-toast';
-        toast.innerHTML = `<i class="fas fa-check-circle" style="color:#00ffaa"></i> NUTRITION_DOSSIER SAVED TO VAULT`;
-        document.body.appendChild(toast);
-        setTimeout(() => {
-            toast.classList.add('hide');
-            setTimeout(() => toast.remove(), 500);
-        }, 2500);
-    }
-}
+    const ok = await saveVaultRecord(dietData);
+    if (ok) showNotify("DIET_PROTOCOL_SAVED: Saved to Research Vault.", 'success');
+};
 
-
-// loadPCTView is defined earlier at line ~2788 — duplicate removed
-
-// calculatePCT is defined earlier — duplicate removed
 
 // Lab Verifier / COA View
 function loadLabVerifierView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -5292,18 +5843,6 @@ function loadLabVerifierView() {
     document.getElementById('current-category').innerText = "LAB VERIFIER";
 
     const mount = document.getElementById('article-mount');
-    
-    if (!currentUser) {
-        mount.innerHTML = `
-            <div class="empty-state">
-                <div class="glitch-icon" style="color: var(--red)"><i class="fas fa-microscope"></i></div>
-                <h2 class="glitch-small" data-text="VERIFICATION_HALTED" style="color: var(--red)">VERIFICATION_HALTED</h2>
-                <p style="max-width: 400px; line-height: 1.6; margin-bottom: 25px;">Certificate of Analysis generation requires a validated operator ID to prevent unauthorized forensic data retrieval.</p>
-                <button onclick="document.getElementById('bioIdBtn').click()" class="cyber-btn">VALIDATE_BIO_ID</button>
-            </div>
-        `;
-        return;
-    }
     
     mount.innerHTML = `
         <div class="lab-verifier-view">
@@ -5315,7 +5854,7 @@ function loadLabVerifierView() {
             <div class="lab-controls">
                 <select id="lab-item-select">
                     <option value="">-- SELECT SUBSTANCE --</option>
-                    ${WIKI_DATA.map(item => `<option value="${item.id}">${item.name}</option>`).join('')}
+                    ${WIKI_DATA.map(item => `<option value="${item.id}">${escapeHtml(item.name)}</option>`).join('')}
                 </select>
                 <button class="cyber-btn" onclick="generateCOA()" style="margin: 0; width: 230px; border-color: #00ff00; color: #00ff00;">GENERATE_LAB_REPORT</button>
             </div>
@@ -5547,12 +6086,36 @@ function getVialLabelCanvas() {
     return canvas;
 }
 
+window.holoAutoRotate = true;
+window.holoWireframe = false;
+
+window.toggleHoloSpin = function() {
+    window.holoAutoRotate = !window.holoAutoRotate;
+    const btn = document.getElementById('holo-spin-btn');
+    if (btn) btn.classList.toggle('active-util', window.holoAutoRotate);
+};
+
+window.toggleHoloWireframe = function() {
+    window.holoWireframe = !window.holoWireframe;
+    const btn = document.getElementById('holo-wire-btn');
+    if (btn) btn.classList.toggle('active-util', window.holoWireframe);
+    if (holoMesh) {
+        holoMesh.traverse(child => {
+            if (child.isMesh && child.material) {
+                if (child.userData.origWire === undefined) {
+                    child.userData.origWire = !!child.material.wireframe;
+                }
+                child.material.wireframe = window.holoWireframe ? true : child.userData.origWire;
+            }
+        });
+    }
+};
+
 function initHologram(type) {
     type = type || 'molecule';
     const container = document.getElementById('hologram-canvas-container');
     if (!container) return;
-    if (holoRequestID) cancelAnimationFrame(holoRequestID);
-    if (holoRenderer) { container.innerHTML = ''; holoRenderer.dispose(); }
+    window.cleanupHologram();
 
     const label = document.getElementById('holo-mesh-label');
     if (label) label.textContent = type.toUpperCase();
@@ -5572,7 +6135,22 @@ function initHologram(type) {
     holoRenderer = new THREE.WebGLRenderer({ antialias: true, alpha: true, powerPreference: 'high-performance' });
     holoRenderer.setSize(w, h);
     holoRenderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    container.innerHTML = '';
     container.appendChild(holoRenderer.domElement);
+
+    if (typeof ResizeObserver !== 'undefined') {
+        window._holoResizeObserver = new ResizeObserver(() => {
+            if (!holoRenderer || !holoCamera || !container) return;
+            const nw = container.offsetWidth;
+            const nh = container.offsetHeight;
+            if (nw > 0 && nh > 0) {
+                holoCamera.aspect = nw / nh;
+                holoCamera.updateProjectionMatrix();
+                holoRenderer.setSize(nw, nh);
+            }
+        });
+        window._holoResizeObserver.observe(container);
+    }
 
     // Dynamic Multi-Source Cyberpunk Lighting
     holoScene.add(new THREE.AmbientLight(0x306080, 2.0));
@@ -6201,6 +6779,14 @@ function initHologram(type) {
 
     holoScene.add(group);
     holoMesh = group;
+    if (window.holoWireframe) {
+        group.traverse((child) => {
+            if (child.isMesh && child.material) {
+                child.userData.origWire = !!child.material.wireframe;
+                child.material.wireframe = true;
+            }
+        });
+    }
 
     // ─────────────────────────────────────────────────────────────
     // INTERACTION ENGINE: 3D Orbit Drag, Inertia, Pitch & Zoom
@@ -6296,7 +6882,7 @@ function initHologram(type) {
             velY *= 0.94;
             holoMesh.rotation.y += velX;
             holoMesh.rotation.x = Math.max(-0.9, Math.min(0.9, holoMesh.rotation.x + velY));
-            if (Math.abs(velX) < 0.0005) {
+            if (window.holoAutoRotate !== false && Math.abs(velX) < 0.0005) {
                 holoMesh.rotation.y += 0.004; // Smooth idle rotation
             }
         }
@@ -6352,34 +6938,37 @@ function initHologram(type) {
 function updateHeatMap(item) {
     let impact = item.impact;
     
-    // Intelligent Fallback Logic - Calculate baseline if explicit data is missing
+    // Intelligent Fallback Logic across all 19 pharmacological classes
     if (!impact) {
         impact = { brain: 0, heart: 0, liver: 0, kidneys: 0, blood: 0, hair: 0, joints: 0 };
-        
-        if (item.category === 'anabolic') {
-            impact.blood = 4;
-            impact.heart = 2;
-            impact.hair = 2;
-            
-            if (item.folder === 'Oral Anabolics' || item.type === '17aa') {
-                impact.liver = 6;
-                impact.blood = 6;
+        const cat = item.category;
+        if (cat === 'anabolic' || cat === 'sarms' || cat === 'prohormones') {
+            impact.blood = 4; impact.heart = 2; impact.hair = 2;
+            if (item.folder === 'Oral Anabolics' || item.type === '17aa' || item.type === 'Oral' || cat === 'prohormones') {
+                impact.liver = 6; impact.blood = 6;
             }
-            if (item.folder === 'Nandrolone Derivatives') {
-                impact.brain = 3;
-            }
+            if (item.folder === 'Nandrolone Derivatives') impact.brain = 3;
             if (item.id.includes('trenbolone')) {
                 impact.brain = 8; impact.heart = 8; impact.kidneys = 6; impact.blood = 7;
             }
-        }
-        
-        if (item.category === 'peptides') {
-            if (item.folder === 'Regeneration & Recovery') impact.joints = -7;
+        } else if (cat === 'peptides' || cat === 'longevity') {
+            if (item.folder === 'Regeneration & Recovery' || item.id.includes('bpc') || item.id.includes('tb500')) impact.joints = -7;
             if (item.folder === 'Metabolism & Fat Loss') impact.blood = 3;
-        }
-
-        if (item.type === 'AI') {
-            impact.joints = 4; // Drying effect
+            if (cat === 'longevity') { impact.heart = -3; impact.brain = -3; }
+        } else if (cat === 'stimulants' || cat === 'entactogens') {
+            impact.brain = 6; impact.heart = 7; impact.blood = 4;
+        } else if (cat === 'depressants' || cat === 'opioids' || cat === 'dissociatives') {
+            impact.brain = 6; impact.liver = 3; impact.kidneys = 2;
+        } else if (cat === 'psychedelics') {
+            impact.brain = 5; impact.heart = 2;
+        } else if (cat === 'nootropic' || cat === 'antidepressants') {
+            impact.brain = cat === 'nootropic' ? -2 : 4;
+        } else if (cat === 'corticosteroids') {
+            impact.joints = 4; impact.blood = 4; impact.kidneys = 3;
+        } else if (cat === 'cannabis') {
+            impact.brain = 3; impact.heart = 2;
+        } else if (item.type === 'AI') {
+            impact.joints = 4;
         }
     }
 
@@ -6387,37 +6976,23 @@ function updateHeatMap(item) {
     if (!list) return;
 
     const zones = [
-        { id: 'brain', label: getT('neurological'), val: impact.brain },
-        { id: 'heart', label: getT('cardiovascular'), val: impact.heart },
-        { id: 'liver', label: getT('hepatotoxicity'), val: impact.liver },
-        { id: 'kidneys', label: getT('renal_strain'), val: impact.kidneys },
-        { id: 'blood', label: getT('lipid_stress'), val: impact.blood },
-        { id: 'hair', label: getT('hair_health'), val: impact.hair },
-        { id: 'joints', label: getT('joint_health'), val: impact.joints }
+        { id: 'brain', label: getT('neurological'), val: impact.brain || 0 },
+        { id: 'heart', label: getT('cardiovascular'), val: impact.heart || 0 },
+        { id: 'liver', label: getT('hepatotoxicity'), val: impact.liver || 0 },
+        { id: 'kidneys', label: getT('renal_strain'), val: impact.kidneys || 0 },
+        { id: 'blood', label: getT('lipid_stress'), val: impact.blood || 0 },
+        { id: 'hair', label: getT('hair_health'), val: impact.hair || 0 },
+        { id: 'joints', label: getT('joint_health'), val: impact.joints || 0 }
     ];
 
     list.innerHTML = zones.map(z => {
         let statusText = getT('status_safe');
         let statusClass = 'status-neutral';
-        let colorClass = '';
         
-        if (z.val > 7) { 
-            statusText = getT('status_critical'); 
-            statusClass = 'status-critical'; 
-            colorClass = 'heat-high'; 
-        } else if (z.val > 4) { 
-            statusText = getT('status_elevated'); 
-            statusClass = 'status-elevated'; 
-            colorClass = 'heat-med'; 
-        } else if (z.val > 0) { 
-            statusText = getT('status_monitor'); 
-            statusClass = 'status-neutral'; 
-            colorClass = 'heat-low'; 
-        } else if (z.val < 0) { 
-            statusText = currentLang === 'en' ? 'THERAPEUTIC' : getT('status_safe'); 
-            statusClass = 'status-therapeutic'; 
-            colorClass = 'heat-heal'; 
-        }
+        if (z.val > 7) { statusText = getT('status_critical'); statusClass = 'status-critical'; }
+        else if (z.val > 4) { statusText = getT('status_elevated'); statusClass = 'status-elevated'; }
+        else if (z.val > 0) { statusText = getT('status_monitor'); statusClass = 'status-neutral'; }
+        else if (z.val < 0) { statusText = currentLang === 'en' ? 'THERAPEUTIC' : getT('status_safe'); statusClass = 'status-therapeutic'; }
 
         return `
             <div class="impact-zone-item">
@@ -6426,14 +7001,16 @@ function updateHeatMap(item) {
                     <span class="zone-status ${statusClass}">${statusText}</span>
                 </div>
                 <div class="impact-bar-bg">
-                    <div class="impact-bar-fill" style="width: ${Math.abs(z.val) * 10}%; background: ${z.val < 0 ? '#00ff00' : (z.val > 7 ? 'var(--red)' : (z.val > 4 ? 'orange' : 'var(--cyan)'))}"></div>
+                    <div class="impact-bar-fill" style="width: ${Math.min(100, Math.abs(z.val) * 10)}%; background: ${z.val < 0 ? '#00ffaa' : (z.val > 7 ? 'var(--red)' : (z.val > 4 ? 'orange' : 'var(--accent)'))}"></div>
                 </div>
             </div>
         `;
     }).join('');
 }
+
 // --- Changelog View ---
 function loadChangelogView() {
+    window.cleanupHologram();
     if (window.mbnSetActive) window.mbnSetActive('');
     if (window.closeSidebarOnMobile) window.closeSidebarOnMobile();
 
@@ -6446,81 +7023,39 @@ function loadChangelogView() {
     
     const logs = [
         {
+            ver: 'v6.0.0',
+            date: '2026.12.03',
+            title: 'DEEP_OVERHAUL_&_CLINICAL_SUITE_v6',
+            desc: 'Major architectural overhaul: Added live Reconstitution & Animated SVG Syringe Lab, 6-hour sub-day PK simulator curves with peak/trough swings, Chart.js PCT ester decay visualization, Command Center Home dashboard with Clinical Suite launcher, collapsible 19-category sidebar, unified Research Vault with JSON backup, fixed Bloodwork presets & female ranges, XSS-hardened AI Cortex, and added Three.js auto-spin/wireframe/ResizeObserver controls.',
+            tags: ['MAJOR', 'OVERHAUL', 'CLINICAL', '3D']
+        },
+        {
+            ver: 'v5.6.5',
+            date: '2026.11.13',
+            title: 'CORE_STABILITY_&_ASSET_REPAIR',
+            desc: 'Replaced broken Lab Verifier signature with crisp inline SVG, repaired CSS media-query brace balancing, completed ES/IT i18n keys, and unified notification toasts.',
+            tags: ['FIX', 'I18N', 'CSS']
+        },
+        {
+            ver: 'v5.6.4',
+            date: '2026.10.17',
+            title: '3D_HOLOGRAM_PBR_UPGRADE',
+            desc: 'Refined 3D Capsule & Borosilicate Vial shaders, removed sorting artifacts, and added dynamic frosted lot labeling.',
+            tags: ['GFX', '3D']
+        },
+        {
+            ver: 'v5.2.1',
+            date: '2026.04.27',
+            title: 'GOLD_STANDARD_&_DEDUPLICATION',
+            desc: 'Deduplicated 200 compound dossiers, added aestheticProfile & physiologicalTargets metadata, and launched BF3 Neural Uplink telemetry.',
+            tags: ['DATA', 'UX']
+        },
+        {
             ver: 'v4.1.0',
             date: '2026.04.26',
             title: 'DATABANK_EXPANSION_&_SEARCH_UPGRADE',
-            desc: 'Upgraded search query logic to parse global aliases (esters/aka). Mass injection of Antidepressants, Longevity Peptides (MOTS-c, NAD+), GABAergics, and Opioids (Codeine, Morphine). Fixed mobile top-bar UI overflow.',
+            desc: 'Upgraded search query logic to parse global aliases (esters/aka). Added Antidepressants, Longevity Peptides (MOTS-c, NAD+), GABAergics, and Opioids.',
             tags: ['MAJOR', 'DATA', 'UI']
-        },
-        {
-            ver: 'v3.7.5',
-            date: '2026.04.22',
-            title: 'CONTRIBUTION_PORTAL_ACTIVE',
-            desc: 'Deployed secure cryptocurrency contribution module with glassmorphism modal architecture and clipboard sync.',
-            tags: ['UI', 'SYSTEM']
-        },
-        {
-            ver: 'v3.7.0',
-            date: '2026.04.22',
-            title: 'GLOBAL_GLOW_PROTOCOL',
-            desc: 'Broadcasted reactive photonic effects across all primary UI nodes and interactive clusters. Enhanced tactile feedback for buttons and headers.',
-            tags: ['MAJOR', 'UI']
-        },
-        {
-            ver: 'v3.6.8',
-            date: '2026.04.22',
-            title: 'GLOW_MATRIX_REACTIVE',
-            desc: 'Implemented photonic glow effects and kinetic hover states across all navigation nodes for enhanced tactile feedback.',
-            tags: ['UI', 'FX']
-        },
-        {
-            ver: 'v3.6.0',
-            date: '2026.04.22',
-            title: 'GOOGLE_TRANSLATE_SYNC',
-            desc: 'Integrated automated translation engine with custom UI bridging and banner suppression. Added support for 100+ global languages.',
-            tags: ['MAJOR', 'I18N']
-        },
-        {
-            ver: 'v3.5.3',
-            date: '2026.04.22',
-            title: 'LOGS_VISIBILITY_PATCH',
-            desc: 'Enhanced color contrast for the System Logs utility and finalized production server synchronization protocols.',
-            tags: ['UI', 'SYNC']
-        },
-        {
-            ver: 'v3.5.2',
-            date: '2026.04.22',
-            title: 'I18N_CORE_UPGRADE',
-            desc: 'Implemented recursive deep-merge translation engine. Synchronized real-time UI updates for drug profiles and sidebar navigation.',
-            tags: ['CORE', 'I18N']
-        },
-        {
-            ver: 'v3.4.0',
-            date: '2026.04.20',
-            title: 'DATABANK_EXPANSION',
-            desc: 'Added comprehensive pharmacological profiles for 50+ new compounds across Anabolic, Psychedelic, and Nootropic categories.',
-            tags: ['DATA']
-        },
-        {
-            ver: 'v3.2.5',
-            date: '2026.04.18',
-            title: 'HOLO_MESH_v2',
-            desc: 'Upgraded Three.js rendering engine with context-aware geometry (DNA Spirals, Vials, and Molecular clusters).',
-            tags: ['GFX']
-        },
-        {
-            ver: 'v3.0.0',
-            date: '2026.04.15',
-            title: 'AI_CORTEX_SYNC',
-            desc: 'Integrated the Eclipse_AI reasoning module for real-time risk assessment and protocol analysis.',
-            tags: ['AI', 'MAJOR']
-        },
-        {
-            ver: 'v2.8.0',
-            date: '2026.04.10',
-            title: 'MOBILE_NODES_ACTIVE',
-            desc: 'Optimized touch-gestures and edge-swipe sidebar interactions for mobile-link research environments.',
-            tags: ['UX']
         }
     ];
 
@@ -6860,18 +7395,23 @@ function updateParticleSpeed() {
 
 function updateVisuals() {
     const scanlines = document.getElementById('toggleScanlines');
-    const overlay = document.querySelector('.scan-line-v');
-    if (scanlines && overlay) {
-        overlay.style.display = scanlines.checked ? 'block' : 'none';
-    }
+    const enabled = scanlines ? scanlines.checked : true;
+    localStorage.setItem('eclipse_scanlines', enabled ? '1' : '0');
+    document.body.classList.toggle('no-scanlines', !enabled);
+    const noiseOverlay = document.getElementById('bf3-noise-overlay');
+    if (noiseOverlay) noiseOverlay.style.display = enabled ? '' : 'none';
 }
 
-function initParticles() {
-    const densityInput = document.getElementById('particleDensity');
-    const count = densityInput ? parseInt(densityInput.value) : (PARTICLE_COUNT || 60);
-    particles = [];
-    for (let i = 0; i < count; i++) particles.push(new Particle());
-}
+(function restoreVisualPrefs() {
+    const savedScan = localStorage.getItem('eclipse_scanlines');
+    if (savedScan === '0') {
+        document.body.classList.add('no-scanlines');
+        const cb = document.getElementById('toggleScanlines');
+        if (cb) cb.checked = false;
+        const noiseOverlay = document.getElementById('bf3-noise-overlay');
+        if (noiseOverlay) noiseOverlay.style.display = 'none';
+    }
+})();
 
 // Gold Standard: Sidebar stagger animation
 function applySidebarStagger() {
@@ -6972,10 +7512,10 @@ window.mbnCloseSearch = function() {
     const overlay = document.getElementById('mobile-search-overlay');
     if (overlay) overlay.classList.remove('active');
     
-    // Reset active state to home if we are on index
-    const category = document.getElementById('current-category');
-    if (category && category.innerText === 'INDEX') {
+    if (!window.currentActiveItem) {
         mbnSetActive('mbn-home');
+    } else {
+        window.restoreMbnActiveState();
     }
 }
 
@@ -6993,8 +7533,6 @@ document.addEventListener('DOMContentLoaded', () => {
                 return;
             }
 
-            const CAT_ICONS_M = { anabolic:'dna', peptides:'syringe', nootropic:'brain', ancillaries:'capsules', cannabis:'leaf', depressants:'moon', stimulants:'bolt' };
-
             const results = WIKI_DATA.filter(item => {
                 const estersStr = item.esters ? (Array.isArray(item.esters) ? item.esters.join(" ") : item.esters) : "";
                 const searchString = (item.name + " " + (item.aka || "") + " " + item.type + " " + item.category + " " + estersStr).toLowerCase();
@@ -7011,22 +7549,23 @@ document.addEventListener('DOMContentLoaded', () => {
             }
 
             function hlM(text, q) {
-                if (!q) return text;
+                const safe = escapeHtml(text);
+                if (!q) return safe;
                 const i = text.toLowerCase().indexOf(q);
-                if (i === -1) return text;
-                return text.slice(0,i) + `<mark class="ac-highlight">${text.slice(i,i+q.length)}</mark>` + text.slice(i+q.length);
+                if (i === -1) return safe;
+                return escapeHtml(text.slice(0,i)) + `<mark class="ac-highlight">${escapeHtml(text.slice(i,i+q.length))}</mark>` + escapeHtml(text.slice(i+q.length));
             }
 
             resultsContainer.innerHTML = results.map(item => `
                 <div class="mobile-search-result-item" onclick="mbnCloseSearch(); loadArticle('${item.id}');">
                     <div class="mobile-search-result-icon">
-                        <i class="fas fa-${CAT_ICONS_M[item.category] || 'flask'}"></i>
+                        <i class="fas fa-${getCategoryMeta(item.category).icon}" style="color:${getCategoryMeta(item.category).color}"></i>
                     </div>
                     <div class="mobile-sr-body">
                         <div class="mobile-search-result-name">${hlM(item.name, term)}</div>
-                        ${item.aka ? `<div class="mobile-sr-aka">${item.aka.split(',')[0].trim()}</div>` : ''}
+                        ${item.aka ? `<div class="mobile-sr-aka">${escapeHtml(item.aka.split(',')[0].trim())}</div>` : ''}
                     </div>
-                    <div class="mobile-search-result-type">${item.type.toUpperCase()}</div>
+                    <div class="mobile-search-result-type">${escapeHtml((item.type || 'DATA').toUpperCase())}</div>
                 </div>
             `).join('');
         });
@@ -7049,7 +7588,6 @@ window.toggleThemePanel = function() {
     } else {
         panel.classList.add('open');
         overlay.classList.add('open');
-        // Mark current active theme
         const current = document.documentElement.getAttribute('data-theme') || 'cyberpunk';
         THEMES.forEach(t => {
             const card = document.getElementById('theme-card-' + t);
@@ -7062,19 +7600,13 @@ window.applyTheme = function(theme) {
     document.documentElement.setAttribute('data-theme', theme);
     localStorage.setItem('eclipse_theme', theme);
 
-    // Update active state
     THEMES.forEach(t => {
         const card = document.getElementById('theme-card-' + t);
         if (card) card.classList.toggle('active', t === theme);
     });
 
-    // Show toast
     const labels = { cyberpunk: 'CYBERPUNK', clinical: 'CLINICAL_LAB', hacker: 'HACKER_TERMINAL', blood: 'BLOOD_LAB' };
-    const toast = document.createElement('div');
-    toast.className = 'cyber-toast';
-    toast.innerHTML = `<i class="fas fa-palette" style="color:var(--accent)"></i> THEME: ${labels[theme] || theme.toUpperCase()}`;
-    document.body.appendChild(toast);
-    setTimeout(() => { toast.classList.add('hide'); setTimeout(() => toast.remove(), 500); }, 2500);
+    showNotify(`THEME_ACTIVE: ${labels[theme] || theme.toUpperCase()}`, 'success');
 };
 
 // Restore saved theme on boot
